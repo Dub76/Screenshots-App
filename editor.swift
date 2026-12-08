@@ -1,0 +1,707 @@
+import SwiftUI
+import AppKit
+import CoreImage
+import UniformTypeIdentifiers
+import Vision
+
+enum Tool: String, CaseIterable, Identifiable {
+    case select = "Auswahl", arrow = "Pfeil", rect = "Rechteck", ellipse = "Ellipse", pen = "Stift", highlight = "Textmarker", text = "Text", counter = "Nummer", magnify = "Lupe", blur = "Blur", pixelate = "Verpixeln", redact = "Schwärzen", crop = "Zuschneiden"
+    var id: Self { self }
+    var icon: String {
+        switch self {
+        case .select: "cursorarrow"
+        case .arrow: "arrow.up.right"
+        case .rect: "rectangle"
+        case .ellipse: "circle"
+        case .pen: "pencil.tip"
+        case .highlight: "highlighter"
+        case .counter: "1.circle"
+        case .magnify: "magnifyingglass"
+        case .text: "textformat"
+        case .blur: "drop.halffull"
+        case .pixelate: "squareshape.split.3x3"
+        case .redact: "rectangle.fill"
+        case .crop: "crop"
+        }
+    }
+}
+
+/// One annotation, in image pixel coordinates (origin top-left).
+struct Mark {
+    var tool: Tool
+    var points: [CGPoint] // never empty; shapes use first + last, pen uses all, text uses first
+    var color: Color
+    var width: CGFloat
+    var text = ""
+}
+
+func box(_ a: CGPoint, _ b: CGPoint) -> CGRect {
+    CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(a.x - b.x), height: abs(a.y - b.y))
+}
+
+func draw(_ m: Mark, in ctx: GraphicsContext) {
+    let a = m.points[0], b = m.points[m.points.count - 1]
+    let style = StrokeStyle(lineWidth: m.width, lineCap: .round, lineJoin: .round)
+    switch m.tool {
+    case .rect:
+        ctx.stroke(Path(box(a, b)), with: .color(m.color), style: style)
+    case .ellipse:
+        ctx.stroke(Path(ellipseIn: box(a, b)), with: .color(m.color), style: style)
+    case .pen:
+        var p = Path()
+        p.addLines(m.points)
+        ctx.stroke(p, with: .color(m.color), style: style)
+    case .arrow:
+        let angle = atan2(b.y - a.y, b.x - a.x), head = max(12, m.width * 4)
+        var p = Path()
+        p.move(to: a)
+        p.addLine(to: b)
+        for d in [CGFloat.pi * 0.8, -CGFloat.pi * 0.8] {
+            p.move(to: b)
+            p.addLine(to: CGPoint(x: b.x + head * cos(angle + d), y: b.y + head * sin(angle + d)))
+        }
+        ctx.stroke(p, with: .color(m.color), style: style)
+    case .highlight:
+        var p = Path()
+        p.addLines(m.points)
+        var c = ctx
+        c.blendMode = .multiply // text underneath stays readable
+        c.stroke(p, with: .color(m.color.opacity(0.45)), style: StrokeStyle(lineWidth: m.width * 5, lineCap: .butt, lineJoin: .round))
+    case .counter:
+        let r = m.width * 4
+        ctx.fill(Path(ellipseIn: CGRect(x: a.x - r, y: a.y - r, width: 2 * r, height: 2 * r)), with: .color(m.color))
+        ctx.draw(Text(m.text).font(.system(size: r * 1.1, weight: .bold)).foregroundColor(.white), at: a, anchor: .center)
+    case .magnify: // only shown while dragging; applied to the pixels on release
+        let r = hypot(b.x - a.x, b.y - a.y)
+        ctx.stroke(Path(ellipseIn: CGRect(x: a.x - r, y: a.y - r, width: 2 * r, height: 2 * r)), with: .color(.gray),
+                   style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
+    case .text:
+        ctx.draw(Text(m.text).font(.system(size: m.width * 6, weight: .semibold)).foregroundColor(m.color),
+                 at: a, anchor: .topLeading)
+    case .select, .blur, .pixelate, .redact, .crop: // only shown while dragging; applied to the pixels on release
+        ctx.stroke(Path(box(a, b)), with: .color(.gray), style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
+    }
+}
+
+/// Rough bounds of a mark, used to click on it.
+func bounds(_ m: Mark) -> CGRect {
+    if m.tool == .counter {
+        let r = m.width * 4
+        return CGRect(x: m.points[0].x - r, y: m.points[0].y - r, width: 2 * r, height: 2 * r)
+    }
+    if m.tool == .text { // estimate: no text layout outside the Canvas
+        let size = m.width * 6
+        return CGRect(x: m.points[0].x, y: m.points[0].y, width: CGFloat(m.text.count) * size * 0.6, height: size * 1.3)
+    }
+    let xs = m.points.map(\.x), ys = m.points.map(\.y)
+    let minX = xs.min()!, minY = ys.min()! // points is never empty
+    return CGRect(x: minX, y: minY, width: xs.max()! - minX, height: ys.max()! - minY).insetBy(dx: -m.width, dy: -m.width)
+}
+
+/// Index of the top-most mark under `p`, if any.
+func hit(_ marks: [Mark], at p: CGPoint, slop: CGFloat) -> Int? {
+    marks.indices.reversed().first { bounds(marks[$0]).insetBy(dx: -slop, dy: -slop).contains(p) }
+}
+
+/// The image at full pixel size with its marks. Used for display and for export.
+struct Picture: View {
+    let base: CGImage
+    let marks: [Mark]
+    var selected: Int? = nil // outlined on screen only; export passes nil
+
+    var body: some View {
+        Image(decorative: base, scale: 1)
+            .overlay {
+                Canvas { ctx, _ in
+                    for m in marks { draw(m, in: ctx) }
+                    if let i = selected, marks.indices.contains(i) {
+                        let w = max(2, CGFloat(base.width) / 500)
+                        ctx.stroke(Path(bounds(marks[i]).insetBy(dx: -w * 2, dy: -w * 2)), with: .color(.accentColor),
+                                   style: StrokeStyle(lineWidth: w, dash: [w * 4, w * 3]))
+                    }
+                }
+            }
+            .frame(width: CGFloat(base.width), height: CGFloat(base.height))
+    }
+}
+
+/// Text found in the image (German and English), one line per text block.
+/// OCR with Vision, on-device. Tall images (scroll screenshots) are read in overlapping strips:
+/// Vision scales a whole image down to its input size, which makes small text on a tall page unreadable.
+/// Lines come back in reading order: column by column, see `readingOrder`.
+/// `windowScale`: set for a window screenshot (pixels per point, see `windowScale(_:imageWidth:)`);
+/// text in its title bar and toolbar is then left out.
+func recognizeText(_ img: CGImage, windowScale: CGFloat? = nil) async -> String {
+    await Task.detached {
+        let toolbar = windowScale.map { scale in
+            let edge = toolbarHeight(img)
+            return edge > 0 ? edge : Int(52 * scale) // no edge (toolbar over the content, macOS 26): a standard toolbar's height
+        } ?? 0
+        let step = min(max(img.width, 800), 2000) // each strip roughly square
+        let overlap = 150                          // taller than a line, so every line lies whole in some strip
+        var lines: [OCRLine] = []
+        var top = 0
+        repeat {
+            let y0 = max(0, top - overlap), y1 = min(img.height, top + step + overlap)
+            guard let cut = img.cropping(to: CGRect(x: 0, y: y0, width: img.width, height: y1 - y0)),
+                  let strip = bordered(cut, margin: ocrMargin) else { break }
+            let req = VNRecognizeTextRequest()
+            req.recognitionLevel = .accurate
+            req.recognitionLanguages = ["de-DE", "en-US"]
+            req.usesLanguageCorrection = true
+            try? VNImageRequestHandler(cgImage: strip).perform([req])
+            let w = CGFloat(strip.width), h = CGFloat(strip.height), m = CGFloat(ocrMargin)
+            for o in req.results ?? [] {
+                guard let text = o.topCandidates(1).first?.string else { continue }
+                let bb = o.boundingBox // normalized to the bordered strip, bottom-left origin
+                let r = CGRect(x: bb.minX * w - m, y: CGFloat(y0) + (1 - bb.maxY) * h - m, width: bb.width * w, height: bb.height * h)
+                // Keep a line only in the strip whose own range [top, top+step) holds its centre: no duplicates.
+                if r.midY >= CGFloat(top) && r.midY < CGFloat(top + step) && r.midY >= CGFloat(toolbar) {
+                    lines.append(OCRLine(text: text, rect: r))
+                }
+            }
+            top += step
+        } while top < img.height
+        return readingOrder(lines).map(\.text).joined(separator: "\n")
+    }.value
+}
+
+/// Measured: Vision dropped a lone "27" table cell without a border and found it with any border from 20 px up.
+let ocrMargin = 40
+
+/// The image on a `margin` wide border in the colour of its top-left pixel (the page background, light or dark).
+func bordered(_ img: CGImage, margin: Int) -> CGImage? {
+    guard let ctx = CGContext(data: nil, width: img.width + 2 * margin, height: img.height + 2 * margin, bitsPerComponent: 8,
+                              bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+    let px = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+    if let px, let corner = img.cropping(to: CGRect(x: 0, y: 0, width: 1, height: 1)) {
+        px.draw(corner, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        let c = px.data!.assumingMemoryBound(to: UInt8.self)
+        ctx.setFillColor(red: CGFloat(c[0]) / 255, green: CGFloat(c[1]) / 255, blue: CGFloat(c[2]) / 255, alpha: 1)
+    } else { ctx.setFillColor(.white) }
+    ctx.fill(CGRect(x: 0, y: 0, width: ctx.width, height: ctx.height))
+    ctx.draw(img, in: CGRect(x: margin, y: margin, width: img.width, height: img.height))
+    return ctx.makeImage()
+}
+
+struct OCRLine {
+    var text: String
+    var rect: CGRect // image pixels, top-left origin
+}
+
+/// Reading order for recognized lines (recursive XY cut): side-by-side columns are read one after the other,
+/// left to right; a line spanning several columns (heading, footer) ends the column block above it.
+/// Tables are read row by row instead, with cells joined by tabs (pastes into Numbers or Excel as cells).
+func readingOrder(_ lines: [OCRLine]) -> [OCRLine] {
+    guard lines.count > 1 else { return lines }
+    let heights = lines.map(\.rect.height).sorted()
+    let minGap = max(6, heights[heights.count / 2] / 2) // a column gap is at least half a line height wide
+    return orderRegion(lines, minGap: minGap)
+}
+
+private func orderRegion(_ ls: [OCRLine], minGap: CGFloat) -> [OCRLine] {
+    guard ls.count > 1 else { return ls }
+    if let groups = columns(ls, minGap: minGap, minExtent: 0), isSidebar(groups[0], in: ls) {
+        let rest = groups.dropFirst().flatMap { $0 }
+        return orderRegion(groups[0], minGap: minGap) + orderRegion(rest, minGap: minGap)
+    }
+    if let cols = columns(ls, minGap: minGap) {
+        return isTable(cols) ? tableRows(cols) : cols.flatMap { orderRegion($0, minGap: minGap) }
+    }
+    // No gap runs top to bottom: cut into rows at vertical gaps, then join neighbouring rows
+    // while together they still split into columns (rows of a two-column block stay one block).
+    var blocks: [[OCRLine]] = []
+    for row in rows(ls) {
+        if let last = blocks.last, let cols = columns(last + row, minGap: minGap, minExtent: 0), !splitsRow(row, cols) { blocks[blocks.count - 1] += row }
+        else { blocks.append(row) }
+    }
+    guard blocks.count > 1 else {
+        return ls.sorted { a, b in // same line (centres closer than half a line): left first
+            abs(a.rect.midY - b.rect.midY) < min(a.rect.height, b.rect.height) / 2 ? a.rect.minX < b.rect.minX : a.rect.midY < b.rect.midY
+        }
+    }
+    return blocks.flatMap { orderRegion($0, minGap: minGap) }
+}
+
+/// Groups split by vertical gaps at least `minGap` wide, left to right; nil if there is no such gap,
+/// if fewer than two groups hold several lines (then it is a line broken into pieces, not columns),
+/// or if a group covers less than `minExtent` of the height of all lines (a toolbar or a paragraph beside a longer
+/// column above a table: those are blocks on top of each other, not columns side by side).
+/// Joining rows into a block passes 0: a table column beside a wrapped cell is briefly short there.
+private func columns(_ ls: [OCRLine], minGap: CGFloat, minExtent: CGFloat = 0.5) -> [[OCRLine]]? {
+    let sorted = ls.sorted { $0.rect.minX < $1.rect.minX }
+    var groups = [[sorted[0]]], right = sorted[0].rect.maxX
+    for l in sorted.dropFirst() {
+        if l.rect.minX - right >= minGap { groups.append([l]) } else { groups[groups.count - 1].append(l) }
+        right = max(right, l.rect.maxX)
+    }
+    guard groups.filter({ $0.count > 1 }).count > 1 else { return nil }
+    func extent(_ g: [OCRLine]) -> CGFloat { g.map(\.rect.maxY).max()! - g.map(\.rect.minY).min()! }
+    let height = extent(ls)
+    return groups.allSatisfy { extent($0) >= minExtent * height } ? groups : nil
+}
+
+/// A sidebar (Finder, Mail, Notes): the leftmost group, tall (half the region's height or more), at least 3 lines,
+/// and 70 % of them have nothing beside them, in the group or outside it. It is read first, on its own.
+/// Columns of a table or of text always have lines beside them, so they never count.
+private func isSidebar(_ g: [OCRLine], in all: [OCRLine]) -> Bool {
+    func extent(_ ls: [OCRLine]) -> CGFloat { ls.map(\.rect.maxY).max()! - ls.map(\.rect.minY).min()! }
+    guard g.count >= 3, g.count < all.count, extent(g) >= 0.5 * extent(all) else { return false }
+    let alone = g.filter { l in !all.contains { o in
+        o.rect != l.rect && min(l.rect.maxY, o.rect.maxY) - max(l.rect.minY, o.rect.minY) > min(l.rect.height, o.rect.height) / 2
+    } }.count
+    return alone * 10 >= g.count * 7
+}
+
+/// True if two side-by-side lines of `row` fall into one of `cols`: the row has a different
+/// column layout than the block (the next table below another), so it must not join that block.
+private func splitsRow(_ row: [OCRLine], _ cols: [[OCRLine]]) -> Bool {
+    cols.contains { g in
+        let mine = row.filter { r in g.contains { $0.rect == r.rect } }
+        return mine.indices.contains { i in mine.indices.contains { j in
+            // side by side: overlapping by more than half a line (stacked lines of a wrapped cell may touch)
+            i < j && min(mine[i].rect.maxY, mine[j].rect.maxY) - max(mine[i].rect.minY, mine[j].rect.minY)
+                > min(mine[i].rect.height, mine[j].rect.height) / 2
+        } }
+    }
+}
+
+/// Table, not text columns: short lines (text columns hold lines of many words), and at least half
+/// of the visual rows hold text in two or more columns (side by side, not just stacked lists).
+private func isTable(_ cols: [[OCRLine]]) -> Bool {
+    let words = cols.flatMap { $0 }.map { $0.text.split(whereSeparator: \.isWhitespace).count }.sorted()
+    guard words[words.count / 2] <= 3 else { return false }
+    let visual = visualRows(cols)
+    return visual.filter { Set($0.map(\.col)).count >= 2 }.count * 2 >= visual.count
+}
+
+/// Lines of all columns grouped by height: centres closer than half a line are one visual row, top to bottom.
+private func visualRows(_ cols: [[OCRLine]]) -> [[(col: Int, line: OCRLine)]] {
+    let items = cols.enumerated().flatMap { c in c.element.map { (col: c.offset, line: $0) } }
+        .sorted { $0.line.rect.midY < $1.line.rect.midY }
+    var rows: [[(col: Int, line: OCRLine)]] = []
+    for it in items {
+        if let f = rows.last?.first, it.line.rect.midY - f.line.rect.midY < min(f.line.rect.height, it.line.rect.height) / 2 {
+            rows[rows.count - 1].append(it)
+        } else { rows.append([it]) }
+    }
+    return rows
+}
+
+/// One line per table row: cells left to right, separated by tabs, an empty cell stays an empty field.
+/// A wrapped cell's further lines join their cell with a space. A visual row continues the table row above only if
+/// - it leaves a column empty,
+/// - its gap to the row above is under 0.6 line heights and clearly smaller than every gap before a full row
+///   (full rows always start a table row, so those gaps show the table's row spacing),
+/// - and every line in it could be a wrap: the line above in its column plus its first word would not fit the column.
+/// In a dense table (row gaps as small as line gaps) wrapped cells therefore stay separate rows rather than
+/// rows with empty cells getting merged.
+private func tableRows(_ cols: [[OCRLine]]) -> [OCRLine] {
+    let visual = visualRows(cols)
+    let heights = visual.flatMap { $0.map(\.line.rect.height) }.sorted()
+    let lineH = heights[heights.count / 2]
+    let colWidth = cols.map { $0.map(\.rect.width).max() ?? 0 }
+    func top(_ v: [(col: Int, line: OCRLine)]) -> CGFloat { v.map(\.line.rect.minY).min()! }
+    func bottom(_ v: [(col: Int, line: OCRLine)]) -> CGFloat { v.map(\.line.rect.maxY).max()! }
+    func full(_ v: [(col: Int, line: OCRLine)]) -> Bool { Set(v.map(\.col)).count == cols.count }
+    let rowGaps = visual.indices.dropFirst().filter { full(visual[$0]) }.map { top(visual[$0]) - bottom(visual[$0 - 1]) }
+    let rowGap = rowGaps.min() ?? .infinity
+
+    /// The pieces of `v` in column `c`, as one line.
+    func cell(_ v: [(col: Int, line: OCRLine)], _ c: Int) -> OCRLine? {
+        let ls = v.filter { $0.col == c }.map(\.line).sorted { $0.rect.minX < $1.rect.minX }
+        guard let f = ls.first else { return nil }
+        return OCRLine(text: ls.map(\.text).joined(separator: " "), rect: ls.dropFirst().reduce(f.rect) { $0.union($1.rect) })
+    }
+    func couldWrap(_ above: OCRLine, _ next: OCRLine, width: CGFloat) -> Bool {
+        let charW = above.rect.width / CGFloat(max(1, above.text.count))
+        let word = CGFloat(next.text.prefix { !$0.isWhitespace }.count) * charW
+        return above.rect.width + charW + word >= 0.9 * width // 0.9: the character width is only an estimate
+    }
+    func continues(_ i: Int) -> Bool {
+        let v = visual[i], prev = visual[i - 1]
+        let gap = top(v) - bottom(prev)
+        guard !full(v), gap < 0.6 * lineH, gap < rowGap - 0.15 * lineH else { return false }
+        return Set(v.map(\.col)).allSatisfy { c in
+            guard let above = cell(prev, c), let next = cell(v, c) else { return false }
+            return couldWrap(above, next, width: colWidth[c])
+        }
+    }
+
+    var rows: [[[OCRLine]]] = [] // rows[r][c]: the lines of that cell, top to bottom
+    for (i, v) in visual.enumerated() {
+        if i == 0 || !continues(i) { rows.append(Array(repeating: [], count: cols.count)) }
+        for it in v.sorted(by: { $0.line.rect.minX < $1.line.rect.minX }) { rows[rows.count - 1][it.col].append(it.line) }
+    }
+    return rows.map { cells in
+        let rects = cells.flatMap { $0.map(\.rect) }
+        return OCRLine(text: cells.map { $0.map(\.text).joined(separator: " ") }.joined(separator: "\t"),
+                       rect: rects.dropFirst().reduce(rects[0]) { $0.union($1) })
+    }
+}
+
+/// Groups split by horizontal gaps (no line overlaps the gap), top to bottom.
+private func rows(_ ls: [OCRLine]) -> [[OCRLine]] {
+    let sorted = ls.sorted { $0.rect.minY < $1.rect.minY }
+    var groups = [[sorted[0]]], bottom = sorted[0].rect.maxY
+    for l in sorted.dropFirst() {
+        if l.rect.minY > bottom { groups.append([l]) } else { groups[groups.count - 1].append(l) }
+        bottom = max(bottom, l.rect.maxY)
+    }
+    return groups
+}
+
+/// OCRs the image into the clipboard; tells the user when nothing was found.
+@MainActor func copyRecognizedText(_ img: CGImage?, windowScale: CGFloat? = nil) async {
+    guard let img else { return }
+    let text = await recognizeText(img, windowScale: windowScale)
+    guard !text.isEmpty else {
+        let a = NSAlert()
+        a.messageText = "Kein Text gefunden"
+        a.runModal()
+        return
+    }
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.setString(text, forType: .string)
+    NSSound(named: "Pop")?.play()
+}
+
+/// A metadata tag screencapture writes on its files, e.g. "kMDItemScreenCaptureType".
+func captureTag(_ url: URL, _ key: String) -> Any? {
+    let name = "com.apple.metadata:" + key
+    let len = getxattr(url.path, name, nil, 0, 0, 0)
+    guard len > 0 else { return nil }
+    var data = Data(count: len)
+    _ = data.withUnsafeMutableBytes { getxattr(url.path, name, $0.baseAddress, len, 0, 0) }
+    return try? PropertyListSerialization.propertyList(from: data, format: nil)
+}
+
+/// True for a screenshot of one window (screencapture -w / -l, or ⌘⇧4 then Space): macOS tags its type.
+func isWindowCapture(_ url: URL) -> Bool {
+    captureTag(url, "kMDItemScreenCaptureType") as? String == "window"
+}
+
+/// Pixels per point of a window screenshot, nil if the file is not one. The window's size in points
+/// comes from the capture's rectangle tag; without it Retina (2) is assumed.
+func windowScale(_ url: URL, imageWidth: Int) -> CGFloat? {
+    guard isWindowCapture(url) else { return nil }
+    guard let r = captureTag(url, "kMDItemScreenCaptureGlobalRect") as? [Double], r.count == 4, r[2] > 0 else { return 2 }
+    return CGFloat(imageWidth) / CGFloat(r[2])
+}
+
+/// Height in pixels of a window screenshot's title bar and toolbar, 0 if none is found.
+/// The bar ends at the first edge below its top border that runs across the whole width:
+/// two plain rows of clearly different colour, or a hairline. Searched in the top 300 px and top 30 %.
+/// shortcut: the first edge wins, so with a separate tab bar (Safari) the tab titles below it still count as content.
+func toolbarHeight(_ img: CGImage) -> Int {
+    let w = img.width, h = min(img.height, 300, img.height * 3 / 10)
+    guard h > 20, let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                      space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return 0 }
+    // draw the top `h` rows; CGContext is bottom-left, so memory row 0 is the image's top row
+    ctx.draw(img, in: CGRect(x: 0, y: h - img.height, width: w, height: img.height))
+    let px = ctx.data!.assumingMemoryBound(to: UInt8.self)
+    /// Mean colour of a row if it is plain (97 % of samples close to it), else nil. Skips the rounded corners.
+    func plain(_ y: Int) -> (Int, Int, Int)? {
+        let xs = Array(stride(from: w / 20, to: w - w / 20, by: max(1, w / 400)))
+        var sum = (0, 0, 0)
+        for x in xs { let p = px + (y * w + x) * 4; sum.0 += Int(p[0]); sum.1 += Int(p[1]); sum.2 += Int(p[2]) }
+        let mean = (sum.0 / xs.count, sum.1 / xs.count, sum.2 / xs.count)
+        let close = xs.filter { x in
+            let p = px + (y * w + x) * 4
+            return abs(Int(p[0]) - mean.0) + abs(Int(p[1]) - mean.1) + abs(Int(p[2]) - mean.2) <= 12
+        }.count
+        return close * 100 >= xs.count * 97 ? mean : nil
+    }
+    for y in 16..<h { // below the window's top border highlight
+        guard let a = plain(y - 1), let b = plain(y) else { continue }
+        if abs(a.0 - b.0) + abs(a.1 - b.1) + abs(a.2 - b.2) > 24 { return y }
+    }
+    return 0
+}
+
+func loadImage(_ url: URL) -> CGImage? {
+    guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+    return CGImageSourceCreateImageAtIndex(src, 0, nil)
+}
+
+/// Draws a round lens at `center` (top-left origin) showing the image under it `zoom` times larger.
+func magnified(_ img: CGImage, center: CGPoint, radius r: CGFloat, zoom: CGFloat = 2) -> CGImage {
+    let w = img.width, h = img.height, H = CGFloat(h)
+    guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                              space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return img }
+    ctx.draw(img, in: CGRect(x: 0, y: 0, width: w, height: h))
+    let c = CGPoint(x: center.x, y: H - center.y) // CGContext is bottom-left
+    let lens = CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r)
+    ctx.saveGState()
+    ctx.addEllipse(in: lens)
+    ctx.clip()
+    // scale around the centre: a point p lands at c + (p - c) * zoom
+    ctx.draw(img, in: CGRect(x: c.x - c.x * zoom, y: c.y - c.y * zoom, width: CGFloat(w) * zoom, height: H * zoom))
+    ctx.restoreGState()
+    ctx.setStrokeColor(CGColor(gray: 0.35, alpha: 1))
+    ctx.setLineWidth(max(2, r / 25))
+    ctx.strokeEllipse(in: lens)
+    return ctx.makeImage() ?? img
+}
+
+/// Replaces the pixels in `r` (top-left origin) with a blurred, pixelated or black version.
+func obscured(_ img: CGImage, _ r: CGRect, _ tool: Tool) -> CGImage {
+    let ci = CIImage(cgImage: img)
+    let area = CGRect(x: r.minX, y: CGFloat(img.height) - r.maxY, width: r.width, height: r.height) // Core Image is bottom-left
+    let patch: CIImage
+    switch tool {
+    case .pixelate:
+        let f = CIFilter(name: "CIPixellate", parameters: [kCIInputImageKey: ci.clampedToExtent(),
+                                                           kCIInputScaleKey: max(8, CGFloat(img.width) / 80),
+                                                           kCIInputCenterKey: CIVector(x: area.minX, y: area.minY)])
+        patch = f?.outputImage ?? ci
+    case .redact:
+        patch = CIImage(color: .black)
+    default:
+        patch = ci.clampedToExtent().applyingGaussianBlur(sigma: max(10, CGFloat(img.width) / 120))
+    }
+    let out = patch.cropped(to: area).composited(over: ci)
+    return CIContext().createCGImage(out, from: ci.extent) ?? img
+}
+
+struct EditorView: View {
+    let url: URL
+    let onClose: () -> Void
+    var onDirty: (Bool) -> Void = { _ in }
+    @State private var dirty = false
+    @State private var selected: Int?
+    @State private var dragOrigin: [Mark]? // marks before the current move
+    @State private var wasSelected: Int?
+    @State private var editIndex: Int? // text mark being edited
+    @State private var confirmClose = false
+    @State private var base: CGImage?
+    @State private var marks: [Mark] = []
+    @State private var draft: Mark?
+    @State private var history: [(CGImage, [Mark])] = []
+    @State private var tool: Tool = .arrow
+    @State private var color: Color = .red
+    @State private var width: CGFloat = 4
+    @State private var textAt: CGPoint?
+    @State private var newText = ""
+
+    var body: some View {
+        Group {
+            if let base { canvas(base) } else { ProgressView() }
+        }
+        .task {
+            base = loadImage(url)
+            if let base { width = max(3, CGFloat(base.width) / 400) } // same visual weight on Retina shots
+        }
+        .onChange(of: dirty) { _, d in onDirty(d) }
+        .onChange(of: tool) { _, _ in selected = nil }
+        .onChange(of: color) { _, c in
+            if tool == .select, let i = selected, marks.indices.contains(i), marks[i].color != c {
+                var m = marks
+                m[i].color = c
+                commit(base, m)
+            }
+        }
+        .onChange(of: width) { _, w in
+            if tool == .select, let i = selected, marks.indices.contains(i) { marks[i].width = w } // undo step set when the drag began
+        }
+        .navigationTitle(url.lastPathComponent)
+        .toolbar {
+            ToolbarItem(placement: .navigation) {
+                Button { if dirty { confirmClose = true } else { onClose() } } label: {
+                    Label("Zurück", systemImage: "chevron.backward")
+                }
+                .keyboardShortcut(.escape, modifiers: []).help("Zurück zur Galerie (Esc)")
+            }
+            ToolbarItem {
+                Picker("Werkzeug", selection: $tool) {
+                    ForEach(Tool.allCases) { Label($0.rawValue, systemImage: $0.icon).help($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented)
+            }
+            ToolbarItem { ColorPicker("Farbe", selection: $color).labelsHidden().help("Farbe") }
+            ToolbarItem {
+                Slider(value: $width, in: 1...40) { began in
+                    if began, tool == .select, selected != nil, let base { history.append((base, marks)); dirty = true }
+                }
+                .frame(width: 100).help("Strichstärke / Textgröße")
+            }
+            ToolbarItem {
+                Button(action: deleteSelected) { Label("Markierung löschen", systemImage: "trash") }
+                    .keyboardShortcut(.delete, modifiers: []).disabled(selected == nil)
+                    .help("Ausgewählte Markierung löschen (⌫)")
+            }
+            ToolbarItem {
+                Button { Task {
+                    guard let img = render() else { return }
+                    // the toolbar is only still on top if the image was not cropped
+                    let uncropped = loadImage(url).map { $0.width == img.width && $0.height == img.height } ?? false
+                    await copyRecognizedText(img, windowScale: uncropped ? windowScale(url, imageWidth: img.width) : nil)
+                } } label: {
+                    Label("Text kopieren", systemImage: "text.viewfinder")
+                }
+                .help("Text im Bild erkennen und kopieren")
+            }
+            ToolbarItem {
+                Button(action: undo) { Label("Rückgängig", systemImage: "arrow.uturn.backward") }
+                    .keyboardShortcut("z").disabled(history.isEmpty)
+            }
+            ToolbarItem {
+                Menu {
+                    Button("Als Kopie sichern") { saveCopy() }.keyboardShortcut("s")
+                    Button("Original überschreiben") { save(to: url) }
+                } label: { Label("Sichern", systemImage: "square.and.arrow.down") }
+            }
+        }
+        .confirmationDialog("Ungesicherte Änderungen verwerfen?", isPresented: $confirmClose) {
+            Button("Verwerfen", role: .destructive, action: onClose)
+            Button("Abbrechen", role: .cancel) {}
+        }
+        .alert("Text", isPresented: Binding(get: { textAt != nil }, set: { if !$0 { textAt = nil; editIndex = nil } })) {
+            TextField("Text", text: $newText)
+            Button("OK") {
+                if let i = editIndex, marks.indices.contains(i) {
+                    var m = marks
+                    if newText.isEmpty { m.remove(at: i); selected = nil } else { m[i].text = newText }
+                    commit(base, m)
+                } else if let p = textAt, !newText.isEmpty {
+                    commit(base, marks + [Mark(tool: .text, points: [p], color: color, width: width, text: newText)])
+                }
+            }
+            Button("Abbrechen", role: .cancel) {}
+        }
+    }
+
+    private func canvas(_ img: CGImage) -> some View {
+        GeometryReader { geo in
+            let w = CGFloat(img.width), h = CGFloat(img.height)
+            let s = min(geo.size.width / w, geo.size.height / h, 1)
+            // Gesture sits inside scaleEffect, so its locations are in image pixels.
+            Picture(base: img, marks: marks + (draft.map { [$0] } ?? []), selected: selected)
+                .contentShape(Rectangle())
+                .gesture(drag)
+                .scaleEffect(s, anchor: .topLeading)
+                .frame(width: w * s, height: h * s, alignment: .topLeading)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .padding()
+    }
+
+    private var drag: some Gesture {
+        DragGesture(minimumDistance: 0)
+            .onChanged { v in
+                if tool == .select { moveSelection(v); return }
+                guard tool != .text, tool != .counter else { return } // placed on release
+                if draft == nil { draft = Mark(tool: tool, points: [v.startLocation], color: color, width: width) }
+                if tool == .pen || tool == .highlight { draft?.points.append(v.location) } else { draft?.points = [v.startLocation, v.location] }
+            }
+            .onEnded { v in
+                defer { draft = nil }
+                if tool == .select { endMove(v); return }
+                if tool == .text { newText = ""; textAt = v.location; return }
+                if tool == .counter {
+                    let n = marks.filter { $0.tool == .counter }.count + 1
+                    commit(base, marks + [Mark(tool: .counter, points: [v.location], color: color, width: width, text: "\(n)")])
+                    return
+                }
+                guard let d = draft else { return }
+                let r = box(d.points[0], d.points[d.points.count - 1]).integral
+                switch tool {
+                case .blur, .pixelate, .redact: // baked into the pixels, so nothing is hidden only visually
+                    if r.width > 2, r.height > 2, let flat = render() { commit(obscured(flat, r, tool), []) }
+                case .magnify:
+                    let a = d.points[0], b = d.points[d.points.count - 1]
+                    let radius = hypot(b.x - a.x, b.y - a.y)
+                    if radius > 5, let flat = render() { commit(magnified(flat, center: a, radius: radius), []) }
+                case .crop:
+                    if r.width > 2, r.height > 2, let flat = render(), let c = flat.cropping(to: r) { commit(c, []) }
+                default:
+                    commit(base, marks + [d])
+                }
+            }
+    }
+
+    private func moveSelection(_ v: DragGesture.Value) {
+        if dragOrigin == nil { // drag just started: pick what is under the pointer
+            dragOrigin = marks
+            wasSelected = selected
+            selected = hit(marks, at: v.startLocation, slop: width * 2)
+            if let i = selected { color = marks[i].color; width = marks[i].width }
+        }
+        guard let i = selected, let o = dragOrigin, o.indices.contains(i) else { return }
+        marks[i].points = o[i].points.map { CGPoint(x: $0.x + v.translation.width, y: $0.y + v.translation.height) }
+    }
+
+    private func endMove(_ v: DragGesture.Value) {
+        defer { dragOrigin = nil }
+        guard let i = selected, let o = dragOrigin, let base else { return }
+        if v.translation != .zero {
+            history.append((base, o))
+            dirty = true
+        } else if i == wasSelected, marks[i].tool == .text { // second click on a selected text edits it
+            editIndex = i
+            newText = marks[i].text
+            textAt = marks[i].points[0]
+        }
+    }
+
+    private func deleteSelected() {
+        guard let i = selected, marks.indices.contains(i) else { return }
+        var m = marks
+        m.remove(at: i)
+        var k = 0 // keep numbered marks 1, 2, 3 … without gaps
+        for j in m.indices where m[j].tool == .counter { k += 1; m[j].text = "\(k)" }
+        selected = nil
+        commit(base, m)
+    }
+
+    private func commit(_ newBase: CGImage?, _ newMarks: [Mark]) {
+        guard let base, let newBase else { return }
+        if newMarks.isEmpty { selected = nil }
+        history.append((base, marks))
+        self.base = newBase
+        marks = newMarks
+        dirty = true
+    }
+
+    private func undo() {
+        guard let (b, m) = history.popLast() else { return }
+        selected = nil
+        base = b
+        marks = m
+        dirty = true
+    }
+
+    /// Flattens image + marks to one bitmap at the original pixel size.
+    private func render() -> CGImage? {
+        guard let base else { return nil }
+        let r = ImageRenderer(content: Picture(base: base, marks: marks))
+        r.scale = 1
+        return r.cgImage
+    }
+
+    private func saveCopy() {
+        let dir = url.deletingLastPathComponent(), name = url.deletingPathExtension().lastPathComponent, ext = url.pathExtension
+        var dest = dir.appendingPathComponent("\(name) bearbeitet").appendingPathExtension(ext)
+        var n = 2
+        while FileManager.default.fileExists(atPath: dest.path) { // never overwrite an existing file
+            dest = dir.appendingPathComponent("\(name) bearbeitet \(n)").appendingPathExtension(ext)
+            n += 1
+        }
+        save(to: dest)
+    }
+
+    private func save(to dest: URL) {
+        let type = UTType(filenameExtension: dest.pathExtension) ?? .png
+        guard let img = render(),
+              let out = CGImageDestinationCreateWithURL(dest as CFURL, type.identifier as CFString, 1, nil) else {
+            NSAlert(error: CocoaError(.fileWriteUnknown)).runModal()
+            return
+        }
+        CGImageDestinationAddImage(out, img, nil)
+        if CGImageDestinationFinalize(out) { dirty = false } else { NSAlert(error: CocoaError(.fileWriteUnknown)).runModal() }
+    }
+}
