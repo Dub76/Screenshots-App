@@ -202,7 +202,8 @@ func isScreenCapture(_ url: URL) -> Bool {
         guard FileManager.default.fileExists(atPath: url.path), isScreenCapture(url) else { return }
         let d = UserDefaults.standard
         if d.object(forKey: "autoCopy") as? Bool ?? true { copy(url: url) }
-        if d.object(forKey: "showPreview") as? Bool ?? true { PreviewPanel.show(url, store: self) }
+        if d.bool(forKey: "editAfterCapture") { requestEdit(url) }
+        else if d.object(forKey: "showPreview") as? Bool ?? true { PreviewPanel.show(url, store: self) }
     }
 
     func capture(_ flags: [String]) {
@@ -619,6 +620,7 @@ struct SettingsView: View {
     @ObservedObject var store: Store
     @AppStorage("autoCopy") private var autoCopy = true
     @AppStorage("showPreview") private var showPreview = true
+    @AppStorage("editAfterCapture") private var editAfterCapture = false
     @State private var monitor: Any?
     @State private var message = ""
     @State private var pendingDays: Int? // asks before the first cleanup trashes anything
@@ -636,7 +638,8 @@ struct SettingsView: View {
             }
             Section("Nach der Aufnahme") {
                 Toggle("In die Zwischenablage kopieren", isOn: $autoCopy)
-                Toggle("Vorschaufenster zeigen", isOn: $showPreview)
+                Toggle("Direkt im Editor öffnen", isOn: $editAfterCapture)
+                Toggle("Vorschaufenster zeigen", isOn: $showPreview).disabled(editAfterCapture)
             }
             Section("Aufräumen") {
                 Picker("Screenshots in den Papierkorb nach", selection: Binding(

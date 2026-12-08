@@ -7,7 +7,7 @@ SwiftUI und AppKit, ohne Xcode-Projekt und ohne Abhängigkeiten.
 
 - **Aufnahme:** Bereich, Fenster, ganzer Bildschirm, Selbstauslöser, Scroll-Screenshot (manuell oder automatisch scrollend)
 - **Menüleiste** mit globalem, einstellbarem Tastenkürzel (Standard ⌥⇧4)
-- **Vorschau** nach jeder Aufnahme, auch für ⌘⇧3/4/5: kopieren, bearbeiten, löschen, herausziehen
+- **Vorschau** nach jeder Aufnahme, auch für ⌘⇧3/4/5: kopieren, bearbeiten, löschen, herausziehen; wahlweise öffnet sich stattdessen gleich der Editor
 - **Automatisch in die Zwischenablage** (abschaltbar)
 - **Galerie:** Gruppen nach Tag, Sortierung nach Datum, Name, Größe; Mehrfachauswahl, Drag & Drop, Suche
 - **Editor:** Pfeil, Rechteck, Ellipse, Stift, Textmarker, Text, Nummer, Lupe, Blur, Verpixeln, Schwärzen, Zuschneiden; Markierungen bleiben bearbeitbar
