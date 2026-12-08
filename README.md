@@ -11,7 +11,7 @@ SwiftUI und AppKit, ohne Xcode-Projekt und ohne Abhängigkeiten.
 - **Automatisch in die Zwischenablage** (abschaltbar)
 - **Galerie:** Gruppen nach Tag, Sortierung nach Datum, Name, Größe; Mehrfachauswahl, Drag & Drop, Suche
 - **Editor:** Pfeil, Rechteck, Ellipse, Stift, Textmarker, Text, Nummer, Lupe, Blur, Verpixeln, Schwärzen, Zuschneiden; Markierungen bleiben bearbeitbar
-- **Texterkennung (OCR)** mit Apple Vision, komplett auf dem Gerät: liest Spalten, Tabellen (als Tab-getrennte Zeilen), Seitenleisten und lange Scroll-Screenshots in der richtigen Reihenfolge und lässt die Symbolleiste von Fenster-Screenshots weg
+- **Texterkennung (OCR)** mit Apple Vision, komplett auf dem Gerät: liest Spalten, Tabellen (als Tab-getrennte Zeilen), Seitenleisten und lange Scroll-Screenshots in der richtigen Reihenfolge und lässt die Symbolleiste von Fenster-Screenshots weg; liest dabei auch QR-Codes und Barcodes mit
 - **Aufräumen:** Screenshots nach 7–90 Tagen automatisch in den Papierkorb
 - Start bei der Anmeldung, wählbarer Speicherordner
 
