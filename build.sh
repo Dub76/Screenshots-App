@@ -4,7 +4,7 @@ set -euo pipefail
 cd "${0:A:h}"
 APP="$HOME/Applications/Screenshots.app"
 mkdir -p "$APP/Contents/MacOS"
-swiftc -O -swift-version 5 -parse-as-library main.swift editor.swift gallery_model.swift stitch.swift scroll_capture.swift -o "$APP/Contents/MacOS/Screenshots"
+swiftc -O -swift-version 5 -parse-as-library main.swift editor.swift gallery_model.swift stitch.swift scroll_capture.swift update.swift -o "$APP/Contents/MacOS/Screenshots"
 cat > "$APP/Contents/Info.plist" <<'EOF'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -22,6 +22,14 @@ cat > "$APP/Contents/Info.plist" <<'EOF'
   <key>CFBundleIconFile</key><string>AppIcon</string>
 </dict></plist>
 EOF
+# For the update check (update.swift): built commit, GitHub repository and this folder, which an update pulls and rebuilds.
+commit=$(git rev-parse HEAD 2>/dev/null || true)
+repo=$(git remote get-url origin 2>/dev/null | sed -nE 's#^.*github\.com[:/]([^/]+/[^/]+)$#\1#p' | sed 's/\.git$//')
+if [[ -n "$commit" && -n "$repo" ]]; then
+  plutil -insert GitCommit -string "$commit" "$APP/Contents/Info.plist"
+  plutil -insert GitHubRepo -string "$repo" "$APP/Contents/Info.plist"
+  plutil -insert SourceFolder -string "$PWD" "$APP/Contents/Info.plist"
+fi
 # Icon: Icon/AppIcon.icon -> Resources/Assets.car + AppIcon.icns, rebuilt when it changed.
 car=Resources/Assets.car
 if [[ ! -f "$car" || -n "$(find Icon/AppIcon.icon -newer "$car" | head -1)" ]]; then tools/make_icon.sh; fi

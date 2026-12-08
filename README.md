@@ -14,6 +14,7 @@ SwiftUI und AppKit, ohne Xcode-Projekt und ohne Abhängigkeiten.
 - **Texterkennung (OCR)** mit Apple Vision, komplett auf dem Gerät: liest Spalten, Tabellen (als Tab-getrennte Zeilen), Seitenleisten und lange Scroll-Screenshots in der richtigen Reihenfolge und lässt die Symbolleiste von Fenster-Screenshots weg; liest dabei auch QR-Codes und Barcodes mit
 - **Aufräumen:** Screenshots nach 7–90 Tagen automatisch in den Papierkorb
 - Start bei der Anmeldung, wählbarer Speicherordner
+- **Update-Check:** einmal täglich gegen die Commits auf `main` bei GitHub; „Update installieren“ im Menü macht `git pull --ff-only` und `./build.sh` im Ordner, aus dem die App gebaut wurde, und startet sie neu (nur wenn das Repo auf `main` steht)
 
 ## Voraussetzungen
 
@@ -45,7 +46,7 @@ stattdessen ihre eigene Vorschau. Zurückstellen: Bildschirmfoto-App (⌘⇧5) �
 ## Tests
 
 ```bash
-swiftc -swift-version 5 test/main.swift editor.swift gallery_model.swift stitch.swift -o /tmp/screenshots-test && /tmp/screenshots-test
+swiftc -swift-version 5 test/main.swift editor.swift gallery_model.swift stitch.swift update.swift -o /tmp/screenshots-test && /tmp/screenshots-test
 ```
 
 Gibt `OK` aus. Die Tests prüfen unter anderem Blur, Verpixeln, Schwärzen, Lupe, Sortierung,
