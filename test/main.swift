@@ -159,8 +159,14 @@ assert(wrapText == "Name\tNotiz\tOrt\nAnna\tKommt am Montag mit dem Zug an\tBerl
 
 // Real Safari window screenshot (test/fixtures/safari-tabellen.html): heading, two text columns, a bordered table
 // with a wrapped and an empty cell, a dense table with empty cells. As a window capture, its toolbar is left out.
-let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("fixtures/safari-tabellen.png")
-assert(isWindowCapture(fixture), "fixture keeps its window tag")
+// git keeps no xattrs, so the window tag macOS wrote on the capture is set again on a temporary copy.
+let fixtureSource = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("fixtures/safari-tabellen.png")
+let fixture = FileManager.default.temporaryDirectory.appendingPathComponent("safari-tabellen-\(UUID().uuidString).png")
+try! FileManager.default.copyItem(at: fixtureSource, to: fixture)
+defer { try? FileManager.default.removeItem(at: fixture) }
+let windowTag = try! PropertyListSerialization.data(fromPropertyList: "window", format: .binary, options: 0)
+_ = windowTag.withUnsafeBytes { setxattr(fixture.path, "com.apple.metadata:kMDItemScreenCaptureType", $0.baseAddress, windowTag.count, 0, 0) }
+assert(isWindowCapture(fixture), "fixture copy has its window tag")
 let bar = toolbarHeight(loadImage(fixture)!)
 assert((95...115).contains(bar), "Safari toolbar ends at about 104 px, found \(bar)") // 52 pt at 2 px/pt
 // Separate tab bar below the toolbar (Safari): tab titles are chrome too, the bar ends at the second hairline.
