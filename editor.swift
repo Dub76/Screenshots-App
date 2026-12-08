@@ -353,10 +353,27 @@ private func rows(_ ls: [OCRLine]) -> [[OCRLine]] {
     return groups
 }
 
-/// OCRs the image into the clipboard; tells the user when nothing was found.
+/// Contents of the QR codes and barcodes in the image, top to bottom. Vision, on-device.
+/// shortcut: reads the whole image at once, so a small code in a very tall scroll screenshot can be missed; read in strips like `recognizeText` if that matters.
+func recognizeCodes(_ img: CGImage) async -> [String] {
+    await Task.detached {
+        let req = VNDetectBarcodesRequest()
+        try? VNImageRequestHandler(cgImage: img).perform([req])
+        var seen = Set<String>()
+        return (req.results ?? [])
+            .sorted { $0.boundingBox.maxY > $1.boundingBox.maxY } // bottom-left origin: higher first
+            .compactMap(\.payloadStringValue)
+            .filter { seen.insert($0).inserted }
+    }.value
+}
+
+/// OCRs the image into the clipboard, followed by the contents of its QR codes and barcodes;
+/// tells the user when nothing was found.
 @MainActor func copyRecognizedText(_ img: CGImage?, windowScale: CGFloat? = nil) async {
     guard let img else { return }
-    let text = await recognizeText(img, windowScale: windowScale)
+    async let codes = recognizeCodes(img)
+    let text = ([await recognizeText(img, windowScale: windowScale)] + (await codes))
+        .filter { !$0.isEmpty }.joined(separator: "\n")
     guard !text.isEmpty else {
         let a = NSAlert()
         a.messageText = "Kein Text gefunden"

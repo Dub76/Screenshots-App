@@ -190,6 +190,22 @@ assert(body == [
     "Dübel\t120\t",
 ], "real screenshot OCR:\n\(safariText)")
 
+// QR codes: content read, duplicates dropped, top one first; none in a plain text image.
+func qr(_ text: String) -> CIImage {
+    CIFilter(name: "CIQRCodeGenerator", parameters: ["inputMessage": Data(text.utf8)])!.outputImage!
+        .transformed(by: CGAffineTransform(scaleX: 8, y: 8))
+}
+let qrA = qr("https://example.com/a"), qrB = qr("Hallo QR")
+let qrCanvas = qrA.transformed(by: CGAffineTransform(translationX: 40, y: 500))
+    .composited(over: qrB.transformed(by: CGAffineTransform(translationX: 40, y: 40)))
+    .composited(over: qrA.transformed(by: CGAffineTransform(translationX: 400, y: 500)))
+    .composited(over: CIImage(color: .white).cropped(to: CGRect(x: 0, y: 0, width: 800, height: 800)))
+let qrImg = CIContext().createCGImage(qrCanvas, from: qrCanvas.extent)!
+let codes = await recognizeCodes(qrImg)
+assert(codes == ["https://example.com/a", "Hallo QR"], "QR codes: \(codes)")
+let noCodes = await recognizeCodes(textImg)
+assert(noCodes.isEmpty, "QR found in plain text: \(noCodes)")
+
 // Sorting and day groups (now = Thursday 2026-12-10 12:00).
 let now = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 10, hour: 12))!
 func day(_ d: Int, _ m: Int = 12) -> Date { Calendar.current.date(from: DateComponents(year: 2026, month: m, day: d, hour: 10))! }
