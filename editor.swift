@@ -394,7 +394,9 @@ func windowScale(_ url: URL, imageWidth: Int) -> CGFloat? {
 /// Height in pixels of a window screenshot's title bar and toolbar, 0 if none is found.
 /// The bar ends at the first edge below its top border that runs across the whole width:
 /// two plain rows of clearly different colour, or a hairline. Searched in the top 300 px and top 30 %.
-/// shortcut: the first edge wins, so with a separate tab bar (Safari) the tab titles below it still count as content.
+/// A separate tab bar (Safari) right below counts too: a second edge no further down than the toolbar is tall,
+/// above which the rows have about the toolbar's colour.
+/// shortcut: a page header in the toolbar's colour right below the toolbar is also taken for a tab bar; rare, since the fallback drops 52 pt anyway.
 func toolbarHeight(_ img: CGImage) -> Int {
     let w = img.width, h = min(img.height, 300, img.height * 3 / 10)
     guard h > 20, let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
@@ -415,11 +417,17 @@ func toolbarHeight(_ img: CGImage) -> Int {
         }.count
         return close * 100 >= xs.count * 97 ? mean : nil
     }
-    for y in 16..<h { // below the window's top border highlight
-        guard let a = plain(y - 1), let b = plain(y) else { continue }
-        if abs(a.0 - b.0) + abs(a.1 - b.1) + abs(a.2 - b.2) > 24 { return y }
+    func diff(_ a: (Int, Int, Int), _ b: (Int, Int, Int)) -> Int { abs(a.0 - b.0) + abs(a.1 - b.1) + abs(a.2 - b.2) }
+    /// Rows y-1 and y both plain and clearly different; returns the colour above the edge.
+    func edge(_ y: Int) -> (Int, Int, Int)? {
+        guard let a = plain(y - 1), let b = plain(y), diff(a, b) > 24 else { return nil }
+        return a
     }
-    return 0
+    guard let first = (16..<h).first(where: { edge($0) != nil }) else { return 0 } // below the window's top border highlight
+    let toolbar = edge(first)!
+    // +8 skips the far side of the hairline itself
+    let tabs = (first + 8..<min(h, 2 * first)).first { y in edge(y).map { diff($0, toolbar) <= 48 } ?? false }
+    return tabs ?? first
 }
 
 func loadImage(_ url: URL) -> CGImage? {

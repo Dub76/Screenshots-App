@@ -163,6 +163,19 @@ let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent().append
 assert(isWindowCapture(fixture), "fixture keeps its window tag")
 let bar = toolbarHeight(loadImage(fixture)!)
 assert((95...115).contains(bar), "Safari toolbar ends at about 104 px, found \(bar)") // 52 pt at 2 px/pt
+// Separate tab bar below the toolbar (Safari): tab titles are chrome too, the bar ends at the second hairline.
+let tabbed = MainActor.assumeIsolated { () -> CGImage? in
+    let ir = ImageRenderer(content: VStack(spacing: 0) {
+        Color(white: 0.93).frame(height: 52); Color(white: 0.78).frame(height: 1)
+        Text("Tab Eins    Tab Zwei").font(.system(size: 13)).frame(maxWidth: .infinity, maxHeight: .infinity).frame(height: 30).background(Color(white: 0.87))
+        Color(white: 0.78).frame(height: 1)
+        Text("Seiteninhalt").font(.system(size: 20)).padding(30).frame(maxWidth: .infinity, minHeight: 500, alignment: .topLeading).background(.white)
+    }.foregroundStyle(.black).frame(width: 600))
+    ir.scale = 2
+    return ir.cgImage
+}!
+let tabEdge = toolbarHeight(tabbed)
+assert((164...170).contains(tabEdge), "tab bar ends at about 166 px, found \(tabEdge)") // (52+1+30) pt at 2 px/pt
 let fixtureScale = windowScale(fixture, imageWidth: loadImage(fixture)!.width)!
 assert(fixtureScale == 2, "window scale \(fixtureScale)") // Retina
 let safariText = await recognizeText(loadImage(fixture)!, windowScale: fixtureScale)

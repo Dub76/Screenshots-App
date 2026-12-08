@@ -701,8 +701,7 @@ struct SettingsView: View {
             if f.contains(.option) { mods |= optionKey; label += "⌥" }
             if f.contains(.shift) { mods |= shiftKey; label += "⇧" }
             if f.contains(.command) { mods |= cmdKey; label += "⌘" }
-            // shortcut: label shows the plain key character; F-keys/arrows show odd glyphs, map them if that matters.
-            let key = e.keyCode == UInt16(kVK_Space) ? "Leertaste" : (e.characters(byApplyingModifiers: []) ?? "?").uppercased()
+            let key = keyNames[Int(e.keyCode)] ?? (e.characters(byApplyingModifiers: []) ?? "?").uppercased()
             label += key
             if !store.setHotkey(code: Int(e.keyCode), mods: mods, label: label) { message = "\(label) ist schon belegt." }
             return nil
@@ -716,6 +715,18 @@ struct SettingsView: View {
         store.applyHotkey()
     }
 }
+
+/// Labels for keys whose character is invisible or a private-use glyph (F-keys, arrows, …).
+let keyNames: [Int: String] = {
+    var n = [kVK_Space: "Leertaste", kVK_Return: "↩", kVK_Tab: "⇥", kVK_Delete: "⌫", kVK_ForwardDelete: "⌦",
+             kVK_LeftArrow: "←", kVK_RightArrow: "→", kVK_UpArrow: "↑", kVK_DownArrow: "↓",
+             kVK_Home: "↖", kVK_End: "↘", kVK_PageUp: "⇞", kVK_PageDown: "⇟", kVK_Help: "Hilfe",
+             kVK_ANSI_KeypadEnter: "⌤", kVK_ANSI_KeypadClear: "⌧"]
+    let f = [kVK_F1, kVK_F2, kVK_F3, kVK_F4, kVK_F5, kVK_F6, kVK_F7, kVK_F8, kVK_F9, kVK_F10,
+             kVK_F11, kVK_F12, kVK_F13, kVK_F14, kVK_F15, kVK_F16, kVK_F17, kVK_F18, kVK_F19, kVK_F20]
+    for (i, code) in f.enumerated() { n[code] = "F\(i + 1)" }
+    return n
+}()
 
 struct MenuContent: View {
     @ObservedObject var store: Store
