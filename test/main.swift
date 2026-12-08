@@ -284,4 +284,12 @@ func red(_ i: CGImage, _ x: Int, _ y: Int) -> Int {
 }
 assert(abs(red(lensImg, 120, 50) - red(gradImg, 110, 50)) <= 3, "lens should show x=110 at x=120")
 assert(red(lensImg, 180, 50) == red(gradImg, 180, 50), "outside the lens unchanged")
+
+// Update check: commits on main beyond the built one (compare API answer).
+func compare(_ json: String) -> Int? { commitsBehind(compareJSON: Data(json.utf8)) }
+assert(compare(#"{"status":"ahead","ahead_by":3,"behind_by":0}"#) == 3, "main is 3 commits newer")
+assert(compare(#"{"status":"diverged","ahead_by":2,"behind_by":1}"#) == 2, "main has 2 commits the build lacks")
+assert(compare(#"{"status":"identical","ahead_by":0,"behind_by":0}"#) == 0, "up to date")
+assert(compare(#"{"status":"behind","ahead_by":0,"behind_by":4}"#) == 0, "local build newer than main")
+assert(compare(#"{"message":"Not Found"}"#) == nil, "unreadable answer")
 print("OK")

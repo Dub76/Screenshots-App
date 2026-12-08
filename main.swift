@@ -733,6 +733,7 @@ let keyNames: [Int: String] = {
 
 struct MenuContent: View {
     @ObservedObject var store: Store
+    @ObservedObject var updater: Updater
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
@@ -754,6 +755,16 @@ struct MenuContent: View {
                 do { if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() } }
                 catch { NSAlert(error: error).runModal() }
             }))
+        if updater.enabled {
+            Divider()
+            if updater.installing {
+                Text("Update wird installiert …")
+            } else if updater.available > 0 {
+                Button("Update installieren (\(updater.available) neue Änderung\(updater.available == 1 ? "" : "en"))") { updater.install() }
+            } else {
+                Button("Nach Updates suchen") { Task { await updater.check(manual: true) } }
+            }
+        }
         Divider()
         Button("Beenden") { NSApp.terminate(nil) }.keyboardShortcut("q")
     }
@@ -761,6 +772,7 @@ struct MenuContent: View {
 
 @main struct ScreenshotsApp: App {
     @StateObject private var store = Store()
+    @StateObject private var updater = Updater()
 
     init() {
         // Turn autostart on once; afterwards the menu toggle decides, so switching it off sticks.
@@ -778,6 +790,6 @@ struct MenuContent: View {
     var body: some Scene {
         Window("Screenshots", id: "main") { ContentView(store: store).frame(minWidth: 800, minHeight: 500) }
         Settings { SettingsView(store: store) }
-        MenuBarExtra("Screenshots", systemImage: "camera.viewfinder") { MenuContent(store: store) }
+        MenuBarExtra("Screenshots", systemImage: "camera.viewfinder") { MenuContent(store: store, updater: updater) }
     }
 }
