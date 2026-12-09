@@ -60,10 +60,10 @@ Voraussetzungen: macOS 14 oder neuer und Xcode (für `swiftc` und, falls sich da
 git clone https://github.com/Dub76/Screenshots-App.git
 cd Screenshots-App
 ./build.sh
-open ~/Applications/Screenshots.app
+open /Applications/Screenshots.app
 ```
 
-`build.sh` baut die App nach `~/Applications/Screenshots.app` und signiert sie mit dem ersten „Apple Development“-Zertifikat im Schlüsselbund. Ohne Zertifikat wird ad hoc signiert; dann fragt macOS nach jedem Build erneut nach der Freigabe „Bildschirmaufnahme“.
+`build.sh` baut die App nach `/Applications/Screenshots.app` (Programme; ältere Builds in `~/Applications` entfernt es) und signiert sie mit dem ersten „Apple Development“-Zertifikat im Schlüsselbund. Ohne Zertifikat wird ad hoc signiert; dann fragt macOS nach jedem Build erneut nach der Freigabe „Bildschirmaufnahme“.
 
 > [!NOTE]
 > Releases enthalten nur den Quellcode, keine fertige App. Aus einem Klon gebaut, hält sich die App über den Update-Check selbst aktuell.
