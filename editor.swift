@@ -156,7 +156,11 @@ func recognizeText(_ img: CGImage, windowScale: CGFloat? = nil) async -> String 
                 let bb = o.boundingBox // normalized to the bordered strip, bottom-left origin
                 let r = CGRect(x: bb.minX * w - m, y: CGFloat(y0) + (1 - bb.maxY) * h - m, width: bb.width * w, height: bb.height * h)
                 // Keep a line only in the strip whose own range [top, top+step) holds its centre: no duplicates.
-                if r.midY >= CGFloat(top) && r.midY < CGFloat(top + step) && r.midY >= CGFloat(toolbar) {
+                // Vision measures a line at a strip edge slightly differently in each strip, so its centre can
+                // fall into both ranges: skip it if the previous strip already has the same text at that height.
+                // (same text in two table columns at one height overlaps only vertically and stays)
+                let seen = lines.contains { $0.text == text && $0.rect.intersects(r) }
+                if !seen && r.midY >= CGFloat(top) && r.midY < CGFloat(top + step) && r.midY >= CGFloat(toolbar) {
                     lines.append(OCRLine(text: text, rect: r))
                 }
             }
