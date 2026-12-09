@@ -48,7 +48,9 @@ let tallImg = MainActor.assumeIsolated { () -> CGImage? in
 let tallText = await recognizeText(tallImg)
 let nums = tallText.split(separator: "\n").compactMap { l in l.split(separator: " ").dropFirst().first.flatMap { Int($0) } }
 assert(tallImg.height > 5000, "tall test image \(tallImg.height)")
-assert(nums == Array(1...150), "tall OCR lines: \(nums.count), first gaps: \(Set(1...150).subtracting(nums).sorted().prefix(10))")
+let dupes = Dictionary(grouping: nums, by: { $0 }).filter { $1.count > 1 }.keys.sorted()
+let dupeLines = tallText.split(separator: "\n").filter { l in dupes.contains { l.contains(String(format: "%03d", $0)) } }
+assert(nums == Array(1...150), "tall OCR lines: \(nums.count), first gaps: \(Set(1...150).subtracting(nums).sorted().prefix(10)), duplicates: \(dupeLines)")
 
 // Reading order: heading, left column, right column, footer, even when column lines sit side by side.
 func ln(_ t: String, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat) -> OCRLine { OCRLine(text: t, rect: CGRect(x: x, y: y, width: w, height: 20)) }
