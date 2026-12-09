@@ -9,8 +9,8 @@ SwiftUI und AppKit, ohne Xcode-Projekt und ohne Abhängigkeiten.
 - **Menüleiste** mit globalem, einstellbarem Tastenkürzel (Standard ⌥⇧4)
 - **Vorschau** nach jeder Aufnahme, auch für ⌘⇧3/4/5: kopieren, bearbeiten, löschen, herausziehen; wahlweise öffnet sich stattdessen gleich der Editor
 - **Automatisch in die Zwischenablage** (abschaltbar)
-- **Galerie:** Gruppen nach Tag, Sortierung nach Datum, Name, Größe; Mehrfachauswahl, Drag & Drop, Suche
-- **Editor:** Pfeil, Rechteck, Ellipse, Stift, Textmarker, Text, Nummer, Lupe, Blur, Verpixeln, Schwärzen, Zuschneiden; Markierungen bleiben bearbeitbar
+- **Galerie:** Gruppen nach Tag, Sortierung nach Datum, Name, Größe; Mehrfachauswahl (auch per Tastatur), Drag & Drop, Papierkorb mit Rückgängig; Suche nach Name und nach Text im Bild (Texterkennung im Hintergrund, Ergebnis im Cache unter `~/Library/Caches/local.screenshots`)
+- **Editor** in eigenem Fenster: Pfeil, Rechteck, Ellipse, Stift, Textmarker, Text, Nummer, Lupe, Blur, Verpixeln, Schwärzen, Zuschneiden; Markierungen bleiben bearbeitbar; Text wird direkt im Bild getippt; Rückgängig und Wiederholen; Werkzeuge per Taste: V Auswahl, A Pfeil, R Rechteck, O Ellipse, P Stift, H Textmarker, T Text, N Nummer, L Lupe, B Blur, X Verpixeln, S Schwärzen, C Zuschneiden; Rückfrage beim Beenden mit ungesicherten Änderungen
 - **Texterkennung (OCR)** mit Apple Vision, komplett auf dem Gerät: liest Spalten, Tabellen (als Tab-getrennte Zeilen), Seitenleisten und lange Scroll-Screenshots in der richtigen Reihenfolge und lässt die Symbolleiste von Fenster-Screenshots weg; liest dabei auch QR-Codes und Barcodes mit
 - **Aufräumen:** Screenshots nach 7–90 Tagen automatisch in den Papierkorb
 - Start bei der Anmeldung, wählbarer Speicherordner
@@ -39,9 +39,13 @@ macOS nach jedem Build erneut nach der Freigabe „Bildschirmaufnahme“.
 
 ## Hinweis zu den macOS-Einstellungen
 
-Beim ersten Start stellt die App die macOS-Screenshots (⌘⇧3/4/5) so um, dass sie als Datei im
-gewählten Ordner landen und ohne die schwebende Mini-Vorschau von macOS erscheinen. Die App zeigt
-stattdessen ihre eigene Vorschau. Zurückstellen: Bildschirmfoto-App (⌘⇧5) → Optionen.
+Beim ersten Start fragt die App, ob sie zwei Dinge außerhalb der App ändern darf (beide vorab
+eingeschaltet, nichts passiert ohne „Weiter“):
+
+- die macOS-Screenshots (⌘⇧3/4/5) so umstellen, dass sie als Datei im gewählten Ordner landen und
+  ohne die schwebende Mini-Vorschau von macOS erscheinen; die App zeigt stattdessen ihre eigene
+  Vorschau. Zurückstellen: Bildschirmfoto-App (⌘⇧5) → Optionen.
+- beim Anmelden starten. Abschaltbar im Menü in der Menüleiste.
 
 ## Tests
 

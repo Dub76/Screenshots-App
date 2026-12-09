@@ -304,4 +304,17 @@ assert(compare(#"{"status":"diverged","ahead_by":2,"behind_by":1}"#) == 2, "main
 assert(compare(#"{"status":"identical","ahead_by":0,"behind_by":0}"#) == 0, "up to date")
 assert(compare(#"{"status":"behind","ahead_by":0,"behind_by":4}"#) == 0, "local build newer than main")
 assert(compare(#"{"message":"Not Found"}"#) == nil, "unreadable answer")
+
+// Arrow keys in the gallery: sections of 5 and 2 cells, 3 columns
+//  0 1 2      section 0
+//  3 4
+//  5 6        section 1
+let gc = [5, 2]
+assert(gridMove(gc, from: 0, .left, columns: 3) == nil && gridMove(gc, from: 6, .right, columns: 3) == nil, "edges")
+assert(gridMove(gc, from: 4, .right, columns: 3) == 5, "right crosses into next section")
+assert(gridMove(gc, from: 1, .down, columns: 3) == 4 && gridMove(gc, from: 2, .down, columns: 3) == 4, "down to shorter row")
+assert(gridMove(gc, from: 4, .down, columns: 3) == 6 && gridMove(gc, from: 3, .down, columns: 3) == 5, "down into next section")
+assert(gridMove(gc, from: 6, .up, columns: 3) == 4 && gridMove(gc, from: 5, .up, columns: 3) == 3, "up into last row of previous section")
+assert(gridMove(gc, from: 4, .up, columns: 3) == 1 && gridMove(gc, from: 1, .up, columns: 3) == nil, "up inside section, top edge")
+assert(gridMove(gc, from: 6, .down, columns: 3) == nil && gridMove([3], from: 1, .down, columns: 1) == 2, "bottom edge, one column")
 print("OK")

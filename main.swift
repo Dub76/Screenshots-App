@@ -106,8 +106,7 @@ func isScreenCapture(_ url: URL) -> Bool {
     }
     private var watcher: DispatchSourceFileSystemObject?
     /// Screenshot the preview panel asked to edit; ContentView picks it up.
-    @Published var editRequest: URL?
-    var editorDirty = false
+    @Published var editRequest: URL? // taken by ContentView, which opens the editor window
     var openMain: (() -> Void)? // set by ContentView, which has the openWindow action
 
     init() {
@@ -193,6 +192,44 @@ func isScreenCapture(_ url: URL) -> Bool {
             // The screenshot tag is written right after the file; give it a moment.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { self.announce(newest) }
         }
+        indexTexts()
+    }
+
+    /// Text recognized in each shot, so the gallery search finds what a screenshot shows, not only its name.
+    @Published private(set) var texts: [URL: String] = [:]
+    private var textDates: [URL: Date] = [:] // modification date each text was read at
+    private var indexing = false
+    private static let textCache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("local.screenshots/texts.json")
+    private struct CachedText: Codable { let modified: Date; let text: String }
+
+    /// Reads the text of every shot that is new or changed, one at a time in the background, on the device
+    /// (Vision); the results are kept in Caches, so each file is read once.
+    private func indexTexts() {
+        if textDates.isEmpty, let data = try? Data(contentsOf: Self.textCache),
+           let cached = try? JSONDecoder().decode([String: CachedText].self, from: data) {
+            for (path, c) in cached { texts[URL(fileURLWithPath: path)] = c.text; textDates[URL(fileURLWithPath: path)] = c.modified }
+        }
+        guard !indexing else { return } // the running pass picks up new shots too
+        indexing = true
+        Task(priority: .utility) {
+            while let s = shots.first(where: { textDates[$0.url] != $0.modified }) {
+                let img = loadImage(s.url)
+                let text = if let img { await recognizeText(img, windowScale: windowScale(s.url, imageWidth: img.width)) } else { "" }
+                texts[s.url] = text
+                textDates[s.url] = s.modified
+            }
+            indexing = false
+            saveTexts()
+        }
+    }
+
+    private func saveTexts() {
+        let current = Set(shots.map(\.url)) // texts of deleted files are dropped
+        var out: [String: CachedText] = [:]
+        for (url, text) in texts where current.contains(url) { out[url.path] = CachedText(modified: textDates[url] ?? .distantPast, text: text) }
+        try? FileManager.default.createDirectory(at: Self.textCache.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? JSONEncoder().encode(out).write(to: Self.textCache)
     }
 
     /// Files present when the folder was first read; nil until then, so existing files never pop up.
@@ -301,16 +338,40 @@ func isScreenCapture(_ url: URL) -> Bool {
 
     func reveal(_ shots: [Shot]) { NSWorkspace.shared.activateFileViewerSelecting(shots.map(\.url)) }
 
-    func trash(_ shots: [Shot]) {
-        for s in shots {
-            do { try FileManager.default.trashItem(at: s.url, resultingItemURL: nil) } catch { fail(error) }
+    func trash(_ shots: [Shot]) { trash(urls: shots.map(\.url)) }
+
+    func trash(url: URL) { trash(urls: [url]) }
+
+    /// The gallery window's undo manager: Bearbeiten > Rückgängig there (also ⌘Z) reaches it through undo:.
+    private var undo: UndoManager? { NSApp.windows.first { $0.identifier?.rawValue == "main" }?.undoManager }
+
+    /// Moves files to the Trash. Undo puts them back, Redo trashes them again.
+    private func trash(urls: [URL]) {
+        var moved: [(from: URL, to: URL)] = []
+        for u in urls {
+            var result: NSURL?
+            do {
+                try FileManager.default.trashItem(at: u, resultingItemURL: &result)
+                if let r = result as URL? { moved.append((u, r)) }
+            } catch { fail(error) }
         }
         reload()
+        guard !moved.isEmpty, let undo else { return }
+        undo.registerUndo(withTarget: self) { s in MainActor.assumeIsolated { s.restore(moved) } }
+        undo.setActionName(moved.count == 1 ? "In den Papierkorb legen" : "\(moved.count) Bilder in den Papierkorb legen")
     }
 
-    func trash(url: URL) {
-        do { try FileManager.default.trashItem(at: url, resultingItemURL: nil) } catch { fail(error) }
+    /// Undo of trash(urls:): back to the old place; moveItem never overwrites a file that is there now.
+    private func restore(_ moved: [(from: URL, to: URL)]) {
+        var back: [URL] = []
+        for m in moved {
+            do { try FileManager.default.moveItem(at: m.to, to: m.from); back.append(m.from) } catch { fail(error) }
+        }
+        known?.formUnion(back) // a restored file is not a new capture: no preview, no copy
         reload()
+        guard !back.isEmpty, let undo else { return }
+        undo.registerUndo(withTarget: self) { s in MainActor.assumeIsolated { s.trash(urls: back) } } // Redo
+        undo.setActionName(back.count == 1 ? "In den Papierkorb legen" : "\(back.count) Bilder in den Papierkorb legen")
     }
 
     func rename(_ s: Shot, to name: String) {
@@ -345,6 +406,7 @@ struct Thumb: View {
 struct Cell: View {
     let shot: Shot
     let selected: Bool
+    var focused = false // keyboard cursor while the grid has focus
     let onSelect: () -> Void
     let onEdit: () -> Void
 
@@ -356,6 +418,9 @@ struct Cell: View {
         }
         .padding(6)
         .background(selected ? Color.accentColor.opacity(0.25) : Color.clear, in: RoundedRectangle(cornerRadius: 8))
+        .overlay {
+            if focused { RoundedRectangle(cornerRadius: 8).stroke(Color(nsColor: .keyboardFocusIndicatorColor), lineWidth: 3) }
+        }
         .contentShape(Rectangle())
         // One gesture, read at once: a separate double-tap gesture made SwiftUI hold every click back until the
         // double-click time had passed, so a selection showed late and ⌘/⇧ were often released by then.
@@ -363,6 +428,24 @@ struct Cell: View {
         .onTapGesture { if NSApp.currentEvent?.clickCount == 2 && selected { onEdit() } else { onSelect() } }
         .onDrag { NSItemProvider(contentsOf: shot.url) ?? NSItemProvider() } // into Mail, Finder, chats
         .help("Ziehen, um das Bild in eine andere App zu legen")
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction { onSelect() }
+        .accessibilityAction(named: "Bearbeiten") { onEdit() }
+    }
+}
+
+/// What the menu bar can do with the gallery's selection (see AppCommands).
+struct GalleryActions {
+    let count: Int // selected shots
+    let open, preview, copyText, rename, reveal, move, export, trash: () -> Void
+}
+
+struct GalleryKey: FocusedValueKey { typealias Value = GalleryActions }
+extension FocusedValues {
+    var gallery: GalleryActions? {
+        get { self[GalleryKey.self] }
+        set { self[GalleryKey.self] = newValue }
     }
 }
 
@@ -371,18 +454,22 @@ struct ContentView: View {
     @State private var search = ""
     @State private var selection: Set<URL> = []
     @State private var anchor: URL? // start of a ⇧-click range
+    @State private var cursor: URL? // the cell arrow keys move from
+    @State private var gridWidth: CGFloat = 0
+    @FocusState private var gridFocused: Bool
     @State private var selectAllMonitor: Any?
     @AppStorage("sortKey") private var sortKey: SortKey = .date
     @AppStorage("sortAscending") private var ascending = false
     @AppStorage("groupByDay") private var grouped = true
     @State private var renaming: Shot?
     @State private var newName = ""
-    @State private var editing: URL?
     @Environment(\.openWindow) private var openWindow
+    @AppStorage("firstRunAsked") private var firstRunAsked = false
 
     var filtered: [Shot] {
         let found = search.isEmpty ? store.shots
-            : store.shots.filter { $0.url.lastPathComponent.localizedCaseInsensitiveContains(search) }
+            : store.shots.filter { $0.url.lastPathComponent.localizedCaseInsensitiveContains(search)
+                || store.texts[$0.url]?.localizedCaseInsensitiveContains(search) == true }
         return sortShots(found, by: sortKey, ascending: ascending)
     }
 
@@ -394,40 +481,32 @@ struct ContentView: View {
     var ordered: [Shot] { sections.flatMap(\.shots) }
 
     var body: some View {
-        Group {
-            if let editing {
-                EditorView(url: editing, onClose: { self.editing = nil; store.editorDirty = false },
-                           onDirty: { store.editorDirty = $0 })
-                    .id(editing)
-            } else {
-                gallery
-            }
-        }
+        gallery
         .onAppear {
             store.openMain = { [openWindow] in openWindow(id: "main") }
             takeEditRequest()
         }
         .onChange(of: store.editRequest) { _, _ in takeEditRequest() }
+        .sheet(isPresented: Binding(get: { !firstRunAsked }, set: { _ in })) {
+            FirstRunView { firstRunAsked = true }
+        }
     }
 
     private func takeEditRequest() {
         guard let url = store.editRequest else { return }
         store.editRequest = nil
-        if store.editorDirty, editing != nil {
-            let a = NSAlert()
-            a.messageText = "Ungesicherte Änderungen verwerfen?"
-            a.addButton(withTitle: "Verwerfen")
-            a.addButton(withTitle: "Abbrechen")
-            guard a.runModal() == .alertFirstButtonReturn else { return }
-        }
-        store.editorDirty = false
-        editing = url
+        edit(url)
     }
+
+    /// The editor gets its own window, so the gallery stays in view (windows.md); one window per file.
+    private func edit(_ url: URL) { openWindow(id: "editor", value: url) }
 
     private var selectedShots: [Shot] { filtered.filter { selection.contains($0.url) } }
 
     /// Click selects one, ⌘-click toggles, ⇧-click selects the range from the last click.
     private func select(_ shot: Shot) {
+        gridFocused = true
+        cursor = shot.url
         let mods = NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags // the keys held at this click
         if mods.contains(.command) {
             if selection.contains(shot.url) { selection.remove(shot.url) } else { selection.insert(shot.url) }
@@ -441,18 +520,58 @@ struct ContentView: View {
         }
     }
 
+    /// Columns of the adaptive grid below: minimum 210, spacing 16.
+    private var columns: Int { max(1, Int((gridWidth + 16) / (210 + 16))) }
+
+    /// Arrow keys move the cursor and select that cell; with ⇧ they select the range from the anchor.
+    private func move(_ d: GridMove, extend: Bool, _ proxy: ScrollViewProxy) {
+        let list = ordered
+        guard !list.isEmpty else { return }
+        var to = 0
+        if let c = cursor, let i = list.firstIndex(where: { $0.url == c }) {
+            guard let j = gridMove(sections.map(\.shots.count), from: i, d, columns: columns) else { return }
+            to = j
+        }
+        let url = list[to].url
+        if extend, let a = anchor,
+           let i = list.firstIndex(where: { $0.url == a }) {
+            selection = Set(list[min(i, to)...max(i, to)].map(\.url))
+        } else {
+            selection = [url]
+            anchor = url
+        }
+        cursor = url
+        withAnimation { proxy.scrollTo(url) }
+    }
+
+    private func startRename(_ shot: Shot) {
+        newName = shot.url.deletingPathExtension().lastPathComponent
+        renaming = shot
+    }
+
+    private var galleryActions: GalleryActions {
+        let t = selectedShots
+        return GalleryActions(
+            count: t.count,
+            open: { if let s = t.first { edit(s.url) } },
+            preview: { if let s = t.first { store.openInPreview(s) } },
+            copyText: { if let s = t.first { store.copyText(s) } },
+            rename: { if let s = t.first { startRename(s) } },
+            reveal: { store.reveal(t) },
+            move: { store.transfer(t, move: true) },
+            export: { store.transfer(t, move: false) },
+            trash: { store.trash(t); selection.subtract(t.map(\.url)) })
+    }
+
     /// A right-click acts on the selection if the clicked shot is part of it, else on that shot alone.
     @ViewBuilder private func menu(for shot: Shot) -> some View {
         let targets = selection.contains(shot.url) ? selectedShots : [shot]
         let n = targets.count
         if n == 1 {
-            Button("Bearbeiten") { editing = shot.url }
+            Button("Bearbeiten") { edit(shot.url) }
             Button("In Vorschau öffnen") { store.openInPreview(shot) }
             Button("Text kopieren (OCR)") { store.copyText(shot) }
-            Button("Umbenennen …") {
-                newName = shot.url.deletingPathExtension().lastPathComponent
-                renaming = shot
-            }
+            Button("Umbenennen …") { startRename(shot) }
             Divider()
         }
         Button(n > 1 ? "\(n) Bilder kopieren" : "Kopieren") { store.copy(targets) }
@@ -468,13 +587,15 @@ struct ContentView: View {
 
     private var gallery: some View {
         GeometryReader { viewport in
+        ScrollViewReader { proxy in
         ScrollView {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 210), spacing: 16)], spacing: 16, pinnedViews: [.sectionHeaders]) {
                 ForEach(sections, id: \.title) { section in
                     Section {
                         ForEach(section.shots) { shot in
                             Cell(shot: shot, selected: selection.contains(shot.url),
-                                 onSelect: { select(shot) }, onEdit: { editing = shot.url })
+                                 focused: gridFocused && cursor == shot.url,
+                                 onSelect: { select(shot) }, onEdit: { edit(shot.url) })
                                 .contextMenu { menu(for: shot) }
                         }
                     } header: {
@@ -488,28 +609,57 @@ struct ContentView: View {
                     }
                 }
             }
+            .background { GeometryReader { g in Color.clear.onAppear { gridWidth = g.size.width }
+                .onChange(of: g.size.width) { _, w in gridWidth = w } } }
             .padding()
             // A click on empty space (between, below or beside the cells) clears the selection; a cell's own tap wins.
             .frame(maxWidth: .infinity, minHeight: viewport.size.height, alignment: .top)
             .contentShape(Rectangle())
-            .onTapGesture { selection = [] }
+            .onTapGesture { selection = []; gridFocused = true }
+        }
+        // Keyboard: the grid takes focus (Tab, or a click), arrow keys move, ↩ opens the editor.
+        .focusable()
+        .focused($gridFocused)
+        .focusEffectDisabled() // the cursor cell shows the focus instead of a ring around the whole grid
+        // onKeyPress, not onMoveCommand: ⇧-arrows arrive as moveLeftAndModifySelection:, which onMoveCommand never sees.
+        .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow]) { press in
+            let d: GridMove = switch press.key {
+            case .leftArrow: .left
+            case .rightArrow: .right
+            case .upArrow: .up
+            default: .down
+            }
+            move(d, extend: press.modifiers.contains(.shift), proxy)
+            return .handled
+        }
+        // Edit menu > Kopieren / Alles auswählen; the key monitor below handles the keys themselves
+        .onCopyCommand { selectedShots.compactMap { NSItemProvider(contentsOf: $0.url) } }
+        .onCommand(#selector(NSResponder.selectAll(_:))) { selection = Set(filtered.map(\.url)) }
+        .onKeyPress(.return) {
+            guard let c = cursor, selection.contains(c) else { return .ignored }
+            edit(c)
+            return .handled
         }
         }
+        }
+        .defaultFocus($gridFocused, true)
+        .focusedSceneValue(\.gallery, galleryActions)
         .overlay {
             if filtered.isEmpty {
                 ContentUnavailableView("Keine Screenshots", systemImage: "camera.viewfinder",
                                        description: Text("Ordner: \(store.folder.path)"))
             }
         }
-        .searchable(text: $search, prompt: "Name suchen")
+        .searchable(text: $search, prompt: "Name oder Text im Bild")
         .onDeleteCommand { store.trash(selectedShots); selection = [] }
         .onAppear {
+            gridFocused = true // also when the window opens again, where defaultFocus no longer applies
             // ⌘A selects all shown shots, ⌘C copies the selected images, ⌫ / ⌘⌫ / ⌦ move the selection to the Trash;
             // while a text field (search) has focus they keep editing text.
             // The grid never takes focus, so onDeleteCommand alone does not get these keys.
             selectAllMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in
                 // only the gallery window: the monitor also sees keys for Settings, the editor and the preview panel
-                guard e.window?.identifier?.rawValue == "main", editing == nil,
+                guard e.window?.identifier?.rawValue == "main",
                       !(e.window?.firstResponder is NSText) else { return e }
                 let mods = e.modifierFlags.intersection([.command, .option, .control, .shift])
                 if mods == .command, e.charactersIgnoringModifiers == "a" {
@@ -535,13 +685,13 @@ struct ContentView: View {
         }
         .toolbar {
             Button { store.capture(["-i"]) } label: { Label("Bereich", systemImage: "rectangle.dashed") }
-                .keyboardShortcut("1").help("Bereich aufnehmen (⌘1)")
+                .help("Bereich aufnehmen (⌘1)")
             Button { store.capture(["-i", "-w"]) } label: { Label("Fenster", systemImage: "macwindow") }
-                .keyboardShortcut("2").help("Fenster aufnehmen (⌘2)")
+                .help("Fenster aufnehmen (⌘2)")
             Button { store.capture([]) } label: { Label("Bildschirm", systemImage: "display") }
-                .keyboardShortcut("3").help("Ganzen Bildschirm aufnehmen (⌘3)")
+                .help("Ganzen Bildschirm aufnehmen (⌘3)")
             Button { ScrollCapture.start(store: store, auto: true) } label: { Label("Scroll-Screenshot", systemImage: "arrow.up.and.down.text.horizontal") }
-                .keyboardShortcut("4").help("Bereich wählen, die App scrollt ihn bis zum Ende: ergibt ein langes Bild (⌘4)")
+                .help("Bereich wählen, die App scrollt ihn bis zum Ende: ergibt ein langes Bild (⌘4)")
             Picker(selection: $store.timer) {
                 Text("Kein Selbstauslöser").tag(0)
                 ForEach([3, 5, 10], id: \.self) { Text("\($0) Sekunden").tag($0) }
@@ -566,7 +716,7 @@ struct ContentView: View {
             }
             .help("Sortieren und gruppieren")
             Button { store.reload() } label: { Label("Aktualisieren", systemImage: "arrow.clockwise") }
-                .keyboardShortcut("r")
+                .help("Aktualisieren (⌘R)")
         }
         .navigationTitle(selection.count > 1 ? "\(selection.count) ausgewählt" : "Screenshots (\(filtered.count))")
         .alert("Umbenennen", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
@@ -574,6 +724,94 @@ struct ContentView: View {
             Button("Umbenennen") { if let r = renaming { store.rename(r, to: newName) } }
             Button("Abbrechen", role: .cancel) {}
         }
+    }
+}
+
+/// The editor in a window of its own. With unsaved changes the window shows the edited dot and its close button
+/// is off, so it closes only through Schließen (Esc), which asks first.
+struct EditorWindow: View {
+    let url: URL
+    @Environment(\.dismiss) private var dismiss
+    @State private var window: NSWindow?
+    @State private var resizeObserver: NSObjectProtocol? // remembers the size the user gives an editor window
+
+    var body: some View {
+        // close(), not dismiss(): dismiss goes through the close button, which is off while there are changes
+        EditorView(url: url, onClose: { if let window { window.close() } else { dismiss() } }, onDirty: { d in
+            window?.isDocumentEdited = d
+            window?.standardWindowButton(.closeButton)?.isEnabled = !d
+        })
+        .frame(minWidth: 800, minHeight: 500)
+        .background(WindowReader { w in
+            window = w
+            // which file the window shows: proxy icon in the title bar, and the editor's tool keys find their window by it
+            w.representedURL = url
+            // SwiftUI opens every editor window (new, second, restored at launch) at 900 × 552 and ignores
+            // defaultSize, idealWidth and the saved frame: so the size is kept here. First time: wide enough
+            // for the whole toolbar. SwiftUI's position (cascaded, restored) stays.
+            let saved = UserDefaults.standard.string(forKey: "editorSize").map(NSSizeFromString)
+            let top = NSPoint(x: w.frame.minX, y: w.frame.maxY)
+            w.setContentSize(saved ?? NSSize(width: 1150, height: 750))
+            w.setFrameTopLeftPoint(top)
+            if saved == nil, !NSApp.windows.contains(where: { $0 !== w && $0.representedURL != nil && $0.isVisible }) { w.center() }
+            resizeObserver = NotificationCenter.default.addObserver(forName: NSWindow.didEndLiveResizeNotification,
+                                                                    object: w, queue: .main) { [weak w] _ in
+                if let size = w?.contentView?.frame.size { UserDefaults.standard.set(NSStringFromSize(size), forKey: "editorSize") }
+            }
+        })
+        .onDisappear { if let resizeObserver { NotificationCenter.default.removeObserver(resizeObserver) } }
+        .task { if !FileManager.default.fileExists(atPath: url.path) { dismiss() } } // a restored window whose file is gone
+    }
+}
+
+/// Hands the NSWindow a view lives in to `found`, once it is in one.
+struct WindowReader: NSViewRepresentable {
+    let found: (NSWindow) -> Void
+    func makeNSView(context: Context) -> NSView {
+        let v = NSView()
+        DispatchQueue.main.async { if let w = v.window { found(w) } }
+        return v
+    }
+    func updateNSView(_ nsView: NSView, context: Context) {}
+}
+
+/// Asked once, at the first start: both change something outside the app, so nothing happens without a yes
+/// (design-principles.md › Responsibility). Afterwards the ⌘⇧5 options and the menu bar toggle decide.
+struct FirstRunView: View {
+    let onDone: () -> Void
+    @State private var routeSystem = true
+    @State private var startAtLogin = true
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Willkommen bei Screenshots").font(.title2.bold()).padding([.horizontal, .top], 20)
+            Form {
+                Toggle(isOn: $routeSystem) {
+                    Text("macOS-Screenshots (⌘⇧3/4/5) hier sammeln")
+                    Text("Stellt die Bildschirmfoto-Einstellungen von macOS um: Aufnahmen landen als Datei im Screenshot-Ordner, und statt der Mini-Vorschau von macOS erscheint die Vorschau dieser App. Zurückstellen: Bildschirmfoto-App (⌘⇧5) → Optionen.")
+                }
+                Toggle(isOn: $startAtLogin) {
+                    Text("Beim Anmelden starten")
+                    Text("Damit Tastenkürzel und Vorschau immer bereitstehen. Abschaltbar im Menü in der Menüleiste.")
+                }
+            }
+            .formStyle(.grouped)
+            HStack {
+                Spacer()
+                Button("Weiter") {
+                    if routeSystem { routeSystemScreenshotsToFiles() }
+                    if startAtLogin {
+                        do { try SMAppService.mainApp.register() } catch { NSLog("Login item registration failed: \(error)") }
+                    }
+                    onDone()
+                }
+                .keyboardShortcut(.defaultAction)
+            }
+            .padding([.horizontal, .bottom], 20)
+        }
+        .frame(width: 480)
+        .fixedSize(horizontal: false, vertical: true)
+        .interactiveDismissDisabled() // the answer is recorded only by Weiter
     }
 }
 
@@ -603,7 +841,8 @@ struct ContentView: View {
     private static func closeLater(_ p: NSPanel) {
         DispatchQueue.main.asyncAfter(deadline: .now() + 8) {
             guard panel === p else { return }
-            if hovering { closeLater(p) } else { close() }
+            // VoiceOver users need longer than 8 s to reach the panel's buttons
+            if hovering || NSWorkspace.shared.isVoiceOverEnabled { closeLater(p) } else { close() }
         }
     }
 
@@ -761,8 +1000,8 @@ struct MenuContent: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        Button("Bereich aufnehmen (\(store.hotkeyLabel))") { store.capture(["-i"]) }
-        Button("Fenster aufnehmen") { store.capture(["-i", "-w"]) }
+        Button("Bereich aufnehmen … (\(store.hotkeyLabel))") { store.capture(["-i"]) }
+        Button("Fenster aufnehmen …") { store.capture(["-i", "-w"]) }
         Button("Bildschirm aufnehmen") { store.capture([]) }
         Button("Scroll-Screenshot (automatisch) …") { ScrollCapture.start(store: store, auto: true) }
         Button("Scroll-Screenshot (selbst scrollen) …") { ScrollCapture.start(store: store, auto: false) }
@@ -794,25 +1033,136 @@ struct MenuContent: View {
     }
 }
 
+/// Every command in the menu bar (the-menu-bar.md: list commands there even when the toolbar has them).
+/// Gallery and editor commands act through the focused scene's GalleryActions / EditorActions.
+struct AppCommands: Commands {
+    @ObservedObject var store: Store
+    @FocusedValue(\.gallery) private var gallery
+    @FocusedValue(\.editor) private var editor
+    // the gallery's trash undo; read on each update of the menus (the store publishes after every trash and restore)
+    private var galleryUndo: UndoManager? { NSApp.windows.first { $0.identifier?.rawValue == "main" }?.undoManager }
+    private func undoTitle(_ name: String?, _ verb: String = "Rückgängig") -> String {
+        if let name, !name.isEmpty { "\(verb): \(name)" } else { verb }
+    }
+    @AppStorage("sortKey") private var sortKey: SortKey = .date
+    @AppStorage("sortAscending") private var ascending = false
+    @AppStorage("groupByDay") private var grouped = true
+
+    private var count: Int { gallery?.count ?? 0 }
+
+    var body: some Commands {
+        CommandMenu("Aufnahme") {
+            // "…": the capture waits for a region or window to be picked (menus.md › ellipsis); Bildschirm starts at once
+            Button("Bereich aufnehmen …") { store.capture(["-i"]) }.keyboardShortcut("1")
+            Button("Fenster aufnehmen …") { store.capture(["-i", "-w"]) }.keyboardShortcut("2")
+            Button("Bildschirm aufnehmen") { store.capture([]) }.keyboardShortcut("3")
+            Button("Scroll-Screenshot (automatisch) …") { ScrollCapture.start(store: store, auto: true) }.keyboardShortcut("4")
+            Button("Scroll-Screenshot (selbst scrollen) …") { ScrollCapture.start(store: store, auto: false) }
+            Divider()
+            Picker("Selbstauslöser", selection: $store.timer) {
+                Text("Aus").tag(0)
+                ForEach([3, 5, 10], id: \.self) { Text("\($0) Sekunden").tag($0) }
+            }
+            Divider()
+            // the preview panel's actions, reachable without the pointer and after the panel has closed
+            Button("Letzte Aufnahme kopieren") { if let s = store.shots.first { store.copy(url: s.url); PreviewPanel.close() } }
+                .disabled(store.shots.isEmpty)
+            Button("Letzte Aufnahme bearbeiten") { if let s = store.shots.first { PreviewPanel.close(); store.requestEdit(s.url) } }
+                .disabled(store.shots.isEmpty)
+            Button("Letzte Aufnahme in den Papierkorb legen") { if let s = store.shots.first { store.trash(url: s.url); PreviewPanel.close() } }
+                .disabled(store.shots.isEmpty)
+        }
+        // replacing .newItem also drops the editor WindowGroup's "Neues Fenster", which would open an empty editor
+        // one group: .saveItem does not exist without a document scene, and a second group at .newItem is dropped
+        CommandGroup(replacing: .newItem) {
+            Button("Als Kopie sichern") { editor?.saveCopy() }.keyboardShortcut("s").disabled(editor == nil)
+            Button("Original überschreiben") { editor?.overwrite() }.disabled(editor == nil)
+            Divider()
+            Button("Im Editor öffnen") { gallery?.open() }.disabled(count != 1)
+            Button("In Vorschau öffnen") { gallery?.preview() }.disabled(count != 1)
+            Button("Umbenennen …") { gallery?.rename() }.disabled(count != 1)
+            Button("Im Finder zeigen") { gallery?.reveal() }.disabled(count == 0)
+            Button("Verschieben nach …") { gallery?.move() }.disabled(count == 0)
+            Button("Exportieren nach …") { gallery?.export() }.disabled(count == 0)
+            Divider()
+            // no ⌘⌫ here: as a menu shortcut it would also fire while the search field is being edited;
+            // the gallery's key monitor handles ⌫ / ⌘⌫ outside text fields
+            Button("In den Papierkorb legen") { gallery?.trash() }.disabled(count == 0)
+        }
+        CommandGroup(replacing: .undoRedo) {
+            // the editor keeps its own history; anywhere else (text fields) the standard undo: / redo: actions run
+            Button(editor.map { $0.undoName.map { "Rückgängig: \($0)" } ?? "Rückgängig" } ?? undoTitle(galleryUndo?.undoActionName)) {
+                if let editor { editor.undo() } else { NSApp.sendAction(Selector(("undo:")), to: nil, from: nil) }
+            }
+            .keyboardShortcut("z").disabled(editor.map { !$0.canUndo } ?? false)
+            Button(editor.map { $0.redoName.map { "Wiederholen: \($0)" } ?? "Wiederholen" } ?? undoTitle(galleryUndo?.redoActionName, "Wiederholen")) {
+                if let editor { editor.redo() } else { NSApp.sendAction(Selector(("redo:")), to: nil, from: nil) }
+            }
+            .keyboardShortcut("z", modifiers: [.command, .shift]).disabled(editor.map { !$0.canRedo } ?? false)
+        }
+        CommandGroup(after: .pasteboard) {
+            Divider()
+            Button("Text kopieren (OCR)") { if let editor { editor.copyText() } else { gallery?.copyText() } }
+                .disabled(editor == nil && count != 1)
+        }
+        CommandGroup(before: .toolbar) {
+            Picker("Sortieren nach", selection: $sortKey) {
+                ForEach(SortKey.allCases) { Text($0.rawValue).tag($0) }
+            }
+            Picker("Reihenfolge", selection: $ascending) {
+                Text("Absteigend").tag(false)
+                Text("Aufsteigend").tag(true)
+            }
+            Toggle("Nach Tag gruppieren", isOn: $grouped)
+            Divider()
+            Button("Aktualisieren") { store.reload() }.keyboardShortcut("r")
+            Divider()
+        }
+        CommandMenu("Werkzeug") {
+            Picker("Werkzeug", selection: editor?.tool ?? .constant(.arrow)) {
+                ForEach(Tool.allCases) { Text("\($0.rawValue) (\($0.key.uppercased()))").tag($0) }
+            }
+            .pickerStyle(.inline)
+            .disabled(editor == nil)
+            Divider()
+            Button("Markierung löschen") { editor?.deleteMark() }.disabled(!(editor?.canDelete ?? false))
+        }
+    }
+}
+
+/// Asks before quitting throws away unsaved editor changes (the editor windows mark them with isDocumentEdited).
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        let edited = sender.windows.filter(\.isDocumentEdited)
+        guard !edited.isEmpty else { return .terminateNow }
+        edited[0].makeKeyAndOrderFront(nil)
+        let a = NSAlert()
+        a.messageText = edited.count == 1 ? "Ungesicherte Änderungen in „\(edited[0].title)“ verwerfen?"
+                                          : "Ungesicherte Änderungen in \(edited.count) Editor-Fenstern verwerfen?"
+        a.informativeText = "Beim Beenden gehen sie verloren."
+        a.addButton(withTitle: "Abbrechen") // first = default (↩): the safe choice
+        a.addButton(withTitle: "Verwerfen und beenden").hasDestructiveAction = true
+        return a.runModal() == .alertSecondButtonReturn ? .terminateNow : .terminateCancel
+    }
+}
+
 @main struct ScreenshotsApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var store = Store()
     @StateObject private var updater = Updater()
 
     init() {
-        // Turn autostart on once; afterwards the menu toggle decides, so switching it off sticks.
-        // Once, so later changes in the Cmd+Shift+5 options stick.
-        if !UserDefaults.standard.bool(forKey: "systemShotsToFiles") {
-            UserDefaults.standard.set(true, forKey: "systemShotsToFiles")
-            routeSystemScreenshotsToFiles()
-        }
-        if !UserDefaults.standard.bool(forKey: "loginItemSetUp") {
-            UserDefaults.standard.set(true, forKey: "loginItemSetUp")
-            do { try SMAppService.mainApp.register() } catch { NSLog("Login item registration failed: \(error)") }
-        }
+        // Versions before the first-run sheet changed the system settings silently (flag systemShotsToFiles):
+        // those users were set up already and are not asked again.
+        UserDefaults.standard.register(defaults: ["firstRunAsked": UserDefaults.standard.bool(forKey: "systemShotsToFiles")])
     }
 
     var body: some Scene {
         Window("Screenshots", id: "main") { ContentView(store: store).frame(minWidth: 800, minHeight: 500) }
+            .commands { AppCommands(store: store) }
+        WindowGroup("Editor", id: "editor", for: URL.self) { $url in
+            if let url { EditorWindow(url: url) }
+        }
         Settings { SettingsView(store: store) }
         MenuBarExtra("Screenshots", systemImage: "camera.viewfinder") { MenuContent(store: store, updater: updater) }
     }

@@ -7,6 +7,24 @@ import Vision
 enum Tool: String, CaseIterable, Identifiable {
     case select = "Auswahl", arrow = "Pfeil", rect = "Rechteck", ellipse = "Ellipse", pen = "Stift", highlight = "Textmarker", text = "Text", counter = "Nummer", magnify = "Lupe", blur = "Blur", pixelate = "Verpixeln", redact = "Schwärzen", crop = "Zuschneiden"
     var id: Self { self }
+    /// Single-key shortcut in the editor (no modifier, like Preview's and Figma's tools).
+    var key: Character {
+        switch self {
+        case .select: "v"
+        case .arrow: "a"
+        case .rect: "r"
+        case .ellipse: "o"
+        case .pen: "p"
+        case .highlight: "h"
+        case .text: "t"
+        case .counter: "n"
+        case .magnify: "l"
+        case .blur: "b"
+        case .pixelate: "x"
+        case .redact: "s"
+        case .crop: "c"
+        }
+    }
     var icon: String {
         switch self {
         case .select: "cursorarrow"
@@ -24,6 +42,28 @@ enum Tool: String, CaseIterable, Identifiable {
         case .crop: "crop"
         }
     }
+}
+
+/// Tools as the toolbar shows them: one segment per group, so the toolbar fits a narrow window
+/// (toolbars.md: avoid layouts that overflow by default). The group's other tools are in the pop-up next to it.
+enum ToolGroup: String, CaseIterable, Identifiable {
+    case select = "Auswahl", shapes = "Formen", draw = "Zeichnen", text = "Text", magnify = "Lupe", cover = "Abdecken", crop = "Zuschneiden"
+    var id: Self { self }
+    var tools: [Tool] {
+        switch self {
+        case .select: [.select]
+        case .shapes: [.arrow, .rect, .ellipse]
+        case .draw: [.pen, .highlight]
+        case .text: [.text, .counter]
+        case .magnify: [.magnify]
+        case .cover: [.redact, .blur, .pixelate]
+        case .crop: [.crop]
+        }
+    }
+}
+
+extension Tool {
+    var group: ToolGroup { ToolGroup.allCases.first { $0.tools.contains(self) }! }
 }
 
 /// One annotation, in image pixel coordinates (origin top-left).
@@ -497,11 +537,30 @@ func obscured(_ img: CGImage, _ r: CGRect, _ tool: Tool) -> CGImage {
     return CIContext().createCGImage(out, from: ci.extent) ?? img
 }
 
+/// What the menu bar can do in the open editor (see AppCommands).
+struct EditorActions {
+    let tool: Binding<Tool>
+    let canUndo, canRedo: Bool
+    let undoName, redoName: String? // shown in the Edit menu: "Rückgängig: Pfeil"
+    let canDelete: Bool
+    let undo, redo, deleteMark, saveCopy, overwrite, copyText: () -> Void
+}
+
+struct EditorKey: FocusedValueKey { typealias Value = EditorActions }
+extension FocusedValues {
+    var editor: EditorActions? {
+        get { self[EditorKey.self] }
+        set { self[EditorKey.self] = newValue }
+    }
+}
+
 struct EditorView: View {
     let url: URL
     let onClose: () -> Void
     var onDirty: (Bool) -> Void = { _ in }
-    @State private var dirty = false
+    @State private var version = 0 // +1 per change and redo, -1 per undo
+    @State private var savedVersion = 0 // version of what is on disk
+    private var dirty: Bool { version != savedVersion } // undoing back to the saved state is clean again
     @State private var selected: Int?
     @State private var dragOrigin: [Mark]? // marks before the current move
     @State private var wasSelected: Int?
@@ -510,77 +569,104 @@ struct EditorView: View {
     @State private var base: CGImage?
     @State private var marks: [Mark] = []
     @State private var draft: Mark?
-    @State private var history: [(CGImage, [Mark])] = []
+    @State private var history: [(CGImage, [Mark], String)] = [] // state before a change, and the change's name
+    @State private var future: [(CGImage, [Mark], String)] = [] // for redo; a new change drops it
+    @State private var keyMonitor: Any? // single-key tool shortcuts
     @State private var tool: Tool = .arrow
+    @State private var lastInGroup: [ToolGroup: Tool] = [:] // a group's segment brings back the tool last used in it
     @State private var color: Color = .red
     @State private var width: CGFloat = 4
-    @State private var textAt: CGPoint?
+    @State private var textAt: CGPoint? // where the text field is open, in image pixels
     @State private var newText = ""
+    @FocusState private var textFocused: Bool
 
     var body: some View {
         Group {
             if let base { canvas(base) } else { ProgressView() }
         }
+        // a monitor, not onKeyPress: that needs the canvas focused, and clicking a toolbar control takes the focus
+        .onAppear {
+            keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in toolKey(e) ? nil : e }
+        }
+        .onDisappear { if let keyMonitor { NSEvent.removeMonitor(keyMonitor) } }
         .task {
             base = loadImage(url)
             if let base { width = max(3, CGFloat(base.width) / 400) } // same visual weight on Retina shots
         }
         .onChange(of: dirty) { _, d in onDirty(d) }
-        .onChange(of: tool) { _, _ in selected = nil }
+        .onChange(of: tool) { _, t in finishText(); selected = nil; lastInGroup[t.group] = t }
         .onChange(of: color) { _, c in
             if tool == .select, let i = selected, marks.indices.contains(i), marks[i].color != c {
                 var m = marks
                 m[i].color = c
-                commit(base, m)
+                commit(base, m, "Farbe")
             }
         }
         .onChange(of: width) { _, w in
             if tool == .select, let i = selected, marks.indices.contains(i) { marks[i].width = w } // undo step set when the drag began
         }
         .navigationTitle(url.lastPathComponent)
+        .focusedSceneValue(\.editor, EditorActions(tool: $tool, canUndo: !history.isEmpty, canRedo: !future.isEmpty,
+                                                   undoName: history.last?.2, redoName: future.last?.2,
+                                                   canDelete: selected != nil, undo: undo, redo: redo, deleteMark: deleteSelected, saveCopy: saveCopy,
+                                                   overwrite: { save(to: url) }, copyText: copyText))
         .toolbar {
             ToolbarItem(placement: .navigation) {
                 Button { if dirty { confirmClose = true } else { onClose() } } label: {
-                    Label("Zurück", systemImage: "chevron.backward")
+                    Label("Schließen", systemImage: "xmark")
                 }
-                .keyboardShortcut(.escape, modifiers: []).help("Zurück zur Galerie (Esc)")
+                .keyboardShortcut(textAt == nil ? KeyboardShortcut(.escape, modifiers: []) : nil) // Esc in the text field cancels the text
+                .help("Editor schließen (Esc)")
             }
             ToolbarItem {
-                Picker("Werkzeug", selection: $tool) {
-                    ForEach(Tool.allCases) { Label($0.rawValue, systemImage: $0.icon).help($0.rawValue).tag($0) }
+                Picker("Werkzeug", selection: Binding(get: { tool.group }, set: { tool = lastInGroup[$0] ?? $0.tools[0] })) {
+                    ForEach(ToolGroup.allCases) { g in
+                        let t = g == tool.group ? tool : lastInGroup[g] ?? g.tools[0] // the segment shows the tool it selects
+                        // explicit label: in a segmented picker VoiceOver otherwise reads the symbol's name ("Halb voller Wassertropfen")
+                        Image(systemName: t.icon).accessibilityLabel(t.rawValue)
+                            .help((g.tools.count > 1 ? "\(g.rawValue): \(t.rawValue)" : t.rawValue) + " (\(t.key.uppercased()))").tag(g)
+                    }
                 }
                 .pickerStyle(.segmented)
+            }
+            ToolbarItem {
+                Menu {
+                    Picker("Werkzeug in der Gruppe", selection: $tool) {
+                        ForEach(tool.group.tools) { Label("\($0.rawValue) (\($0.key.uppercased()))", systemImage: $0.icon).tag($0) }
+                    }
+                    .pickerStyle(.inline).labelsHidden()
+                } label: {
+                    Label("Werkzeug in der Gruppe", systemImage: "chevron.down") // narrow: the segment already shows the tool
+                }
+                .menuIndicator(.hidden) // the label is the indicator
+                .disabled(tool.group.tools.count == 1)
+                .help("Anderes Werkzeug dieser Gruppe wählen")
             }
             ToolbarItem { ColorPicker("Farbe", selection: $color).labelsHidden().help("Farbe") }
             ToolbarItem {
                 Slider(value: $width, in: 1...40) { began in
-                    if began, tool == .select, selected != nil, let base { history.append((base, marks)); dirty = true }
+                    if began, tool == .select, selected != nil, let base { push(base, marks, "Strichstärke") }
                 }
                 .frame(width: 100).help("Strichstärke / Textgröße")
             }
             ToolbarItem {
                 Button(action: deleteSelected) { Label("Markierung löschen", systemImage: "trash") }
-                    .keyboardShortcut(.delete, modifiers: []).disabled(selected == nil)
+                    .keyboardShortcut(textAt == nil ? KeyboardShortcut(.delete, modifiers: []) : nil).disabled(selected == nil)
                     .help("Ausgewählte Markierung löschen (⌫)")
             }
             ToolbarItem {
-                Button { Task {
-                    guard let img = render() else { return }
-                    // the toolbar is only still on top if the image was not cropped
-                    let uncropped = loadImage(url).map { $0.width == img.width && $0.height == img.height } ?? false
-                    await copyRecognizedText(img, windowScale: uncropped ? windowScale(url, imageWidth: img.width) : nil)
-                } } label: {
+                Button(action: copyText) {
                     Label("Text kopieren", systemImage: "text.viewfinder")
                 }
                 .help("Text im Bild erkennen und kopieren")
             }
             ToolbarItem {
                 Button(action: undo) { Label("Rückgängig", systemImage: "arrow.uturn.backward") }
-                    .keyboardShortcut("z").disabled(history.isEmpty)
+                    .disabled(history.isEmpty).help("Rückgängig (⌘Z), Wiederholen im Menü Bearbeiten (⇧⌘Z)") // keys: AppCommands
             }
             ToolbarItem {
                 Menu {
-                    Button("Als Kopie sichern") { saveCopy() }.keyboardShortcut("s")
+                    Button("Als Kopie sichern (⌘S)") { saveCopy() } // ⌘S lives in the File menu (AppCommands)
                     Button("Original überschreiben") { save(to: url) }
                 } label: { Label("Sichern", systemImage: "square.and.arrow.down") }
             }
@@ -589,19 +675,36 @@ struct EditorView: View {
             Button("Verwerfen", role: .destructive, action: onClose)
             Button("Abbrechen", role: .cancel) {}
         }
-        .alert("Text", isPresented: Binding(get: { textAt != nil }, set: { if !$0 { textAt = nil; editIndex = nil } })) {
-            TextField("Text", text: $newText)
-            Button("OK") {
-                if let i = editIndex, marks.indices.contains(i) {
-                    var m = marks
-                    if newText.isEmpty { m.remove(at: i); selected = nil } else { m[i].text = newText }
-                    commit(base, m)
-                } else if let p = textAt, !newText.isEmpty {
-                    commit(base, marks + [Mark(tool: .text, points: [p], color: color, width: width, text: newText)])
-                }
+    }
+
+    /// Takes the open text field's text: a new text mark, or the edited one (emptied = removed).
+    private func finishText() {
+        guard let p = textAt else { return }
+        if let i = editIndex, marks.indices.contains(i) {
+            if newText != marks[i].text {
+                var m = marks
+                if newText.isEmpty { m.remove(at: i); selected = nil } else { m[i].text = newText }
+                commit(base, m, "Text")
             }
-            Button("Abbrechen", role: .cancel) {}
+        } else if !newText.isEmpty {
+            commit(base, marks + [Mark(tool: .text, points: [p], color: color, width: width, text: newText)], "Text") // tool may have changed already
         }
+        cancelText()
+    }
+
+    /// Switches the tool on its key (Tool.key) in this editor's window, unless text is being typed.
+    private func toolKey(_ e: NSEvent) -> Bool {
+        guard textAt == nil, e.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty,
+              let w = e.window, w.representedURL == url, !(w.firstResponder is NSText), // not the title: two files can share a name
+              let t = Tool.allCases.first(where: { String($0.key) == e.charactersIgnoringModifiers }) else { return false }
+        tool = t
+        return true
+    }
+
+    private func cancelText() {
+        textAt = nil
+        editIndex = nil
+        newText = ""
     }
 
     private func canvas(_ img: CGImage) -> some View {
@@ -614,6 +717,19 @@ struct EditorView: View {
                 .gesture(drag)
                 .scaleEffect(s, anchor: .topLeading)
                 .frame(width: w * s, height: h * s, alignment: .topLeading)
+                .overlay(alignment: .topLeading) {
+                    // typed where the text goes (no dialog): ↩ places it, Esc cancels, a click elsewhere places it too
+                    if let p = textAt {
+                        TextField("Text", text: $newText)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 240)
+                            .offset(x: p.x * s, y: max(0, p.y * s - 11))
+                            .focused($textFocused)
+                            .onAppear { textFocused = true }
+                            .onSubmit(finishText)
+                            .onExitCommand(perform: cancelText)
+                    }
+                }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .padding()
@@ -630,7 +746,7 @@ struct EditorView: View {
             .onEnded { v in
                 defer { draft = nil }
                 if tool == .select { endMove(v); return }
-                if tool == .text { newText = ""; textAt = v.location; return }
+                if tool == .text { finishText(); textAt = v.location; return }
                 if tool == .counter {
                     let n = marks.filter { $0.tool == .counter }.count + 1
                     commit(base, marks + [Mark(tool: .counter, points: [v.location], color: color, width: width, text: "\(n)")])
@@ -668,9 +784,9 @@ struct EditorView: View {
         defer { dragOrigin = nil }
         guard let i = selected, let o = dragOrigin, let base else { return }
         if v.translation != .zero {
-            history.append((base, o))
-            dirty = true
+            push(base, o, "Bewegen")
         } else if i == wasSelected, marks[i].tool == .text { // second click on a selected text edits it
+            finishText()
             editIndex = i
             newText = marks[i].text
             textAt = marks[i].points[0]
@@ -684,24 +800,50 @@ struct EditorView: View {
         var k = 0 // keep numbered marks 1, 2, 3 … without gaps
         for j in m.indices where m[j].tool == .counter { k += 1; m[j].text = "\(k)" }
         selected = nil
-        commit(base, m)
+        commit(base, m, "Löschen")
     }
 
-    private func commit(_ newBase: CGImage?, _ newMarks: [Mark]) {
+    private func commit(_ newBase: CGImage?, _ newMarks: [Mark], _ name: String? = nil) {
         guard let base, let newBase else { return }
         if newMarks.isEmpty { selected = nil }
-        history.append((base, marks))
+        push(base, marks, name ?? tool.rawValue)
         self.base = newBase
         marks = newMarks
-        dirty = true
+    }
+
+    /// Records the state before a change as one undo step.
+    private func push(_ b: CGImage, _ m: [Mark], _ name: String) {
+        history.append((b, m, name))
+        if savedVersion > version { savedVersion = -1 } // the saved state was in the dropped redo steps
+        future.removeAll()
+        version += 1
+    }
+
+    private func copyText() {
+        Task {
+            guard let img = render() else { return }
+            // the toolbar is only still on top if the image was not cropped
+            let uncropped = loadImage(url).map { $0.width == img.width && $0.height == img.height } ?? false
+            await copyRecognizedText(img, windowScale: uncropped ? windowScale(url, imageWidth: img.width) : nil)
+        }
     }
 
     private func undo() {
-        guard let (b, m) = history.popLast() else { return }
+        guard let current = base, let (b, m, name) = history.popLast() else { return }
+        future.append((current, marks, name))
         selected = nil
         base = b
         marks = m
-        dirty = true
+        version -= 1
+    }
+
+    private func redo() {
+        guard let current = base, let (b, m, name) = future.popLast() else { return }
+        history.append((current, marks, name))
+        selected = nil
+        base = b
+        marks = m
+        version += 1
     }
 
     /// Flattens image + marks to one bitmap at the original pixel size.
@@ -731,6 +873,6 @@ struct EditorView: View {
             return
         }
         CGImageDestinationAddImage(out, img, nil)
-        if CGImageDestinationFinalize(out) { dirty = false } else { NSAlert(error: CocoaError(.fileWriteUnknown)).runModal() }
+        if CGImageDestinationFinalize(out) { savedVersion = version } else { NSAlert(error: CocoaError(.fileWriteUnknown)).runModal() }
     }
 }

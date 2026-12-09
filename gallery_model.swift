@@ -45,6 +45,32 @@ func groupShots(_ sorted: [Shot], oldestFirst: Bool, now: Date = .now) -> [(titl
     return groups.sorted { oldestFirst ? newest($0) < newest($1) : newest($0) > newest($1) }
 }
 
+enum GridMove { case left, right, up, down }
+
+/// Index in the flat list of all cells after an arrow key, nil at an edge. `counts` are the cells per section;
+/// each section starts a new row of `columns` cells. Up/down keep the column and land on the last cell of a shorter row.
+func gridMove(_ counts: [Int], from i: Int, _ dir: GridMove, columns: Int) -> Int? {
+    let cols = max(1, columns), total = counts.reduce(0, +)
+    guard (0..<total).contains(i) else { return nil }
+    var s = 0, start = 0
+    while i >= start + counts[s] { start += counts[s]; s += 1 }
+    let k = i - start, c = counts[s], col = k % cols
+    switch dir {
+    case .left: return i > 0 ? i - 1 : nil
+    case .right: return i < total - 1 ? i + 1 : nil
+    case .up:
+        if k >= cols { return i - cols }
+        guard let p = counts[..<s].lastIndex(where: { $0 > 0 }) else { return nil }
+        let pc = counts[p], pStart = counts[..<p].reduce(0, +)
+        return pStart + min((pc - 1) / cols * cols + col, pc - 1)
+    case .down:
+        if k + cols < c { return i + cols }
+        if k / cols < (c - 1) / cols { return start + c - 1 } // a shorter last row below
+        guard let n = counts.indices.first(where: { $0 > s && counts[$0] > 0 }) else { return nil }
+        return counts[..<n].reduce(0, +) + min(col, counts[n] - 1)
+    }
+}
+
 /// Screenshots older than `days` (0 = never). Only files `isScreenshot` accepts, so other images
 /// and edited copies in the folder are never touched.
 func expiredShots(_ shots: [Shot], days: Int, now: Date = .now, isScreenshot: (URL) -> Bool) -> [Shot] {
