@@ -1,0 +1,26 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test-and-build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Swift-Version
+        run: swiftc --version
+
+      # Same command as in README.md. A failed assert stops it with a non-zero exit; the exit code decides,
+      # since Vision in the VM writes its own messages to stdout without a newline (before "OK").
+      - name: Tests
+        run: |
+          swiftc -swift-version 5 test/main.swift editor.swift gallery_model.swift stitch.swift update.swift -o "$RUNNER_TEMP/screenshots-test"
+          "$RUNNER_TEMP/screenshots-test"
+
+      # Same sources as build.sh, without signing or installing.
+      - name: Build
+        run: swiftc -O -swift-version 5 -parse-as-library main.swift editor.swift gallery_model.swift stitch.swift scroll_capture.swift update.swift -o "$RUNNER_TEMP/Screenshots"
