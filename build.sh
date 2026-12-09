@@ -1,8 +1,10 @@
 #!/bin/zsh
-# Builds Screenshots.app into ~/Applications.
+# Builds Screenshots.app into /Applications.
 set -euo pipefail
 cd "${0:A:h}"
-APP="$HOME/Applications/Screenshots.app"
+APP="/Applications/Screenshots.app"
+# Earlier builds went to ~/Applications; remove that copy so only one app exists.
+rm -rf "$HOME/Applications/Screenshots.app"
 mkdir -p "$APP/Contents/MacOS"
 swiftc -O -swift-version 5 -parse-as-library main.swift editor.swift gallery_model.swift stitch.swift scroll_capture.swift update.swift -o "$APP/Contents/MacOS/Screenshots"
 cat > "$APP/Contents/Info.plist" <<'EOF'
