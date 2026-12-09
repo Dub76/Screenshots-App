@@ -1,61 +1,110 @@
+<div align="center">
+
+<img src="docs/icon.png" width="128" height="128" alt="App-Icon von Screenshots">
+
 # Screenshots
 
-Eine native macOS-App zum Aufnehmen, Verwalten, Bearbeiten und Durchsuchen von Screenshots.
-SwiftUI und AppKit, ohne Xcode-Projekt und ohne Abhängigkeiten.
+**Aufnehmen, sammeln, beschriften, durchsuchen: Screenshots auf dem Mac, an einem Ort.**
+
+[![Release](https://img.shields.io/github/v/release/Dub76/Screenshots-App?label=Version)](https://github.com/Dub76/Screenshots-App/releases/latest)
+[![CI](https://github.com/Dub76/Screenshots-App/actions/workflows/ci.yml/badge.svg)](https://github.com/Dub76/Screenshots-App/actions/workflows/ci.yml)
+![macOS 14+](https://img.shields.io/badge/macOS-14%2B-000000?logo=apple)
+![Swift 5](https://img.shields.io/badge/Swift-5-F05138?logo=swift&logoColor=white)
+[![Lizenz: MIT](https://img.shields.io/badge/Lizenz-MIT-blue)](LICENSE)
+
+[Funktionen](#funktionen) · [Installation](#installation) · [Tastenkürzel](#tastenkürzel) · [Datenschutz](#datenschutz-und-berechtigungen) · [Entwicklung](#entwicklung)
+
+</div>
+
+---
+
+Eine native macOS-App mit SwiftUI und AppKit, ohne Xcode-Projekt und ohne Abhängigkeiten. Sie nimmt auf, zeigt jede Aufnahme sofort in einer Vorschau, sammelt alles in einer durchsuchbaren Galerie und hat einen Editor zum Markieren, Schwärzen und Zuschneiden. Die Texterkennung läuft komplett auf dem Gerät.
 
 ## Funktionen
 
-- **Aufnahme:** Bereich, Fenster, ganzer Bildschirm, Selbstauslöser, Scroll-Screenshot (manuell oder automatisch scrollend)
-- **Menüleiste** mit globalem, einstellbarem Tastenkürzel (Standard ⌥⇧4)
-- **Vorschau** nach jeder Aufnahme, auch für ⌘⇧3/4/5: kopieren, bearbeiten, löschen, herausziehen; wahlweise öffnet sich stattdessen gleich der Editor
-- **Automatisch in die Zwischenablage** (abschaltbar)
-- **Galerie:** Gruppen nach Tag, Sortierung nach Datum, Name, Größe; Mehrfachauswahl (auch per Tastatur), Drag & Drop, Papierkorb mit Rückgängig; Suche nach Name und nach Text im Bild (Texterkennung im Hintergrund, Ergebnis im Cache unter `~/Library/Caches/local.screenshots`)
-- **Editor** in eigenem Fenster: Pfeil, Rechteck, Ellipse, Stift, Textmarker, Text, Nummer, Lupe, Blur, Verpixeln, Schwärzen, Zuschneiden; Markierungen bleiben bearbeitbar; Text wird direkt im Bild getippt; Rückgängig und Wiederholen; Werkzeuge per Taste: V Auswahl, A Pfeil, R Rechteck, O Ellipse, P Stift, H Textmarker, T Text, N Nummer, L Lupe, B Blur, X Verpixeln, S Schwärzen, C Zuschneiden; Rückfrage beim Beenden mit ungesicherten Änderungen
-- **Texterkennung (OCR)** mit Apple Vision, komplett auf dem Gerät: liest Spalten, Tabellen (als Tab-getrennte Zeilen), Seitenleisten und lange Scroll-Screenshots in der richtigen Reihenfolge und lässt die Symbolleiste von Fenster-Screenshots weg; liest dabei auch QR-Codes und Barcodes mit
-- **Aufräumen:** Screenshots nach 7–90 Tagen automatisch in den Papierkorb
+### 📸 Aufnehmen
+- Bereich, Fenster, ganzer Bildschirm, mit Selbstauslöser (3, 5 oder 10 s)
+- **Scroll-Screenshot:** lange Seiten als ein Bild, automatisch oder selbst scrollend
+- Globales, einstellbares Tastenkürzel (Standard ⌥⇧4) und Menü in der Menüleiste
+- **Vorschau** nach jeder Aufnahme, auch für ⌘⇧3/4/5: kopieren, bearbeiten, löschen oder herausziehen; wahlweise öffnet sich gleich der Editor
+- Automatisch in die Zwischenablage (abschaltbar)
+
+### 🗂️ Galerie
+- Gruppen nach Tag, sortiert nach Datum, Name oder Größe
+- Mehrfachauswahl, Drag & Drop, ganz per Tastatur und VoiceOver bedienbar
+- Papierkorb mit Rückgängig
+- **Suche nach Name und nach Text im Bild:** Die App erkennt den Text aller Screenshots im Hintergrund (Cache unter `~/Library/Caches/local.screenshots`)
+- **Aufräumen:** Screenshots nach 7 bis 90 Tagen automatisch in den Papierkorb
+
+### ✏️ Editor
+- Eigenes Fenster, die Galerie bleibt daneben sichtbar
+- Pfeil, Rechteck, Ellipse, Stift, Textmarker, Text, Nummer, Lupe, Blur, Verpixeln, Schwärzen, Zuschneiden
+- Markierungen bleiben bearbeitbar; Text wird direkt im Bild getippt
+- Blur, Verpixeln und Schwärzen gehen in die Pixel: Verdecktes ist danach wirklich weg
+- Rückgängig und Wiederholen, Rückfrage vor dem Verwerfen ungesicherter Änderungen
+
+### 🔍 Texterkennung (OCR)
+- Mit Apple Vision, komplett auf dem Gerät
+- Liest Spalten, Tabellen (als Tab-getrennte Zeilen), Seitenleisten und lange Scroll-Screenshots in der richtigen Reihenfolge
+- Lässt die Symbolleiste von Fenster-Screenshots weg und liest QR-Codes und Barcodes mit
+
+### ⚙️ Außerdem
 - Start bei der Anmeldung, wählbarer Speicherordner
 - **Update-Check:** einmal täglich gegen die Commits auf `main` bei GitHub; „Update installieren“ im Menü macht `git pull --ff-only` und `./build.sh` im Ordner, aus dem die App gebaut wurde, und startet sie neu (nur wenn das Repo auf `main` steht)
 
-## Voraussetzungen
+## Installation
 
-- macOS 14 oder neuer
-- Xcode (für `swiftc` und, falls sich das Icon ändert, `actool`)
-
-## Bauen
+Voraussetzungen: macOS 14 oder neuer und Xcode (für `swiftc` und, falls sich das Icon ändert, `actool`).
 
 ```bash
+git clone https://github.com/Dub76/Screenshots-App.git
+cd Screenshots-App
 ./build.sh
 open ~/Applications/Screenshots.app
 ```
 
-`build.sh` baut die App nach `~/Applications/Screenshots.app` und signiert sie mit dem ersten
-„Apple Development“-Zertifikat im Schlüsselbund. Ohne Zertifikat wird ad hoc signiert; dann fragt
-macOS nach jedem Build erneut nach der Freigabe „Bildschirmaufnahme“.
+`build.sh` baut die App nach `~/Applications/Screenshots.app` und signiert sie mit dem ersten „Apple Development“-Zertifikat im Schlüsselbund. Ohne Zertifikat wird ad hoc signiert; dann fragt macOS nach jedem Build erneut nach der Freigabe „Bildschirmaufnahme“.
 
-## Berechtigungen
+> [!NOTE]
+> Releases enthalten nur den Quellcode, keine fertige App. Aus einem Klon gebaut, hält sich die App über den Update-Check selbst aktuell.
 
-- **Bildschirmaufnahme:** für alle Aufnahmen
-- **Bedienungshilfen:** nur für den automatisch scrollenden Scroll-Screenshot
+## Tastenkürzel
 
-## Hinweis zu den macOS-Einstellungen
+| Aufnahme | | Editor-Werkzeuge | |
+|---|---|---|---|
+| ⌥⇧4 (einstellbar) | Bereich, global | <kbd>V</kbd> | Auswahl |
+| ⌘1 | Bereich | <kbd>A</kbd> / <kbd>R</kbd> / <kbd>O</kbd> | Pfeil / Rechteck / Ellipse |
+| ⌘2 | Fenster | <kbd>P</kbd> / <kbd>H</kbd> | Stift / Textmarker |
+| ⌘3 | Bildschirm | <kbd>T</kbd> / <kbd>N</kbd> | Text / Nummer |
+| ⌘4 | Scroll-Screenshot | <kbd>L</kbd> | Lupe |
+| | | <kbd>S</kbd> / <kbd>B</kbd> / <kbd>X</kbd> | Schwärzen / Blur / Verpixeln |
+| | | <kbd>C</kbd> | Zuschneiden |
 
-Beim ersten Start fragt die App, ob sie zwei Dinge außerhalb der App ändern darf (beide vorab
-eingeschaltet, nichts passiert ohne „Weiter“):
+In der Galerie: Pfeiltasten wählen, ⇧ + Pfeil erweitert die Auswahl, ⏎ öffnet den Editor. Im Editor: ⌘Z / ⇧⌘Z, ⌘S sichert eine Kopie, Esc schließt.
 
-- die macOS-Screenshots (⌘⇧3/4/5) so umstellen, dass sie als Datei im gewählten Ordner landen und
-  ohne die schwebende Mini-Vorschau von macOS erscheinen; die App zeigt stattdessen ihre eigene
-  Vorschau. Zurückstellen: Bildschirmfoto-App (⌘⇧5) → Optionen.
+## Datenschutz und Berechtigungen
+
+Bilder und erkannter Text bleiben auf dem Mac. Die App verbindet sich nur für den Update-Check mit GitHub.
+
+| Berechtigung | Wofür |
+|---|---|
+| Bildschirmaufnahme | alle Aufnahmen |
+| Bedienungshilfen | nur der automatisch scrollende Scroll-Screenshot |
+
+Beim ersten Start fragt die App, ob sie zwei Dinge außerhalb der App ändern darf (beide vorab eingeschaltet, nichts passiert ohne „Weiter“):
+
+- die macOS-Screenshots (⌘⇧3/4/5) so umstellen, dass sie als Datei im gewählten Ordner landen und ohne die schwebende Mini-Vorschau von macOS erscheinen; die App zeigt stattdessen ihre eigene Vorschau. Zurückstellen: Bildschirmfoto-App (⌘⇧5) → Optionen.
 - beim Anmelden starten. Abschaltbar im Menü in der Menüleiste.
 
-## Tests
+## Entwicklung
 
 ```bash
 swiftc -swift-version 5 test/main.swift editor.swift gallery_model.swift stitch.swift update.swift -o /tmp/screenshots-test && /tmp/screenshots-test
 ```
 
-Gibt `OK` aus. Die Tests prüfen unter anderem Blur, Verpixeln, Schwärzen, Lupe, Sortierung,
-Zusammensetzen von Scroll-Screenshots, Aufräumen und die OCR samt Lesereihenfolge an gerenderten
-Bildern und einem echten Safari-Screenshot (`test/fixtures`).
+Gibt `OK` aus. Die Tests prüfen unter anderem Blur, Verpixeln, Schwärzen, Lupe, Sortierung, Tastaturnavigation, Zusammensetzen von Scroll-Screenshots, Aufräumen und die OCR samt Lesereihenfolge an gerenderten Bildern und einem echten Safari-Screenshot (`test/fixtures`). Die CI führt sie bei jedem Pull Request aus.
+
+Das Icon entsteht aus `Icon/AppIcon.icon`; `tools/make_icon.sh` erzeugt daraus `Resources/`.
 
 ## Lizenz
 
