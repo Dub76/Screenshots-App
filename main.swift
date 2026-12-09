@@ -357,8 +357,10 @@ struct Cell: View {
         .padding(6)
         .background(selected ? Color.accentColor.opacity(0.25) : Color.clear, in: RoundedRectangle(cornerRadius: 8))
         .contentShape(Rectangle())
-        .onTapGesture(count: 2, perform: onEdit)
-        .onTapGesture(perform: onSelect)
+        // One gesture, read at once: a separate double-tap gesture made SwiftUI hold every click back until the
+        // double-click time had passed, so a selection showed late and ⌘/⇧ were often released by then.
+        // `selected`: the first click of a double-click selected this cell; two quick clicks on two cells don't open the editor.
+        .onTapGesture { if NSApp.currentEvent?.clickCount == 2 && selected { onEdit() } else { onSelect() } }
         .onDrag { NSItemProvider(contentsOf: shot.url) ?? NSItemProvider() } // into Mail, Finder, chats
         .help("Ziehen, um das Bild in eine andere App zu legen")
     }
@@ -426,7 +428,7 @@ struct ContentView: View {
 
     /// Click selects one, ⌘-click toggles, ⇧-click selects the range from the last click.
     private func select(_ shot: Shot) {
-        let mods = NSEvent.modifierFlags
+        let mods = NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags // the keys held at this click
         if mods.contains(.command) {
             if selection.contains(shot.url) { selection.remove(shot.url) } else { selection.insert(shot.url) }
             anchor = shot.url
@@ -465,6 +467,7 @@ struct ContentView: View {
     }
 
     private var gallery: some View {
+        GeometryReader { viewport in
         ScrollView {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 210), spacing: 16)], spacing: 16, pinnedViews: [.sectionHeaders]) {
                 ForEach(sections, id: \.title) { section in
@@ -486,6 +489,11 @@ struct ContentView: View {
                 }
             }
             .padding()
+            // A click on empty space (between, below or beside the cells) clears the selection; a cell's own tap wins.
+            .frame(maxWidth: .infinity, minHeight: viewport.size.height, alignment: .top)
+            .contentShape(Rectangle())
+            .onTapGesture { selection = [] }
+        }
         }
         .overlay {
             if filtered.isEmpty {
