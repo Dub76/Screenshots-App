@@ -496,7 +496,7 @@ struct ContentView: View {
         .searchable(text: $search, prompt: "Name suchen")
         .onDeleteCommand { store.trash(selectedShots); selection = [] }
         .onAppear {
-            // ⌘A selects all shown shots, ⌫ / ⌘⌫ / ⌦ move the selection to the Trash;
+            // ⌘A selects all shown shots, ⌘C copies the selected images, ⌫ / ⌘⌫ / ⌦ move the selection to the Trash;
             // while a text field (search) has focus they keep editing text.
             // The grid never takes focus, so onDeleteCommand alone does not get these keys.
             selectAllMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in
@@ -506,6 +506,10 @@ struct ContentView: View {
                 let mods = e.modifierFlags.intersection([.command, .option, .control, .shift])
                 if mods == .command, e.charactersIgnoringModifiers == "a" {
                     selection = Set(filtered.map(\.url))
+                    return nil
+                }
+                if mods == .command, e.charactersIgnoringModifiers == "c", !selection.isEmpty {
+                    store.copy(selectedShots)
                     return nil
                 }
                 let delete = e.keyCode == UInt16(kVK_Delete) || e.keyCode == UInt16(kVK_ForwardDelete)
