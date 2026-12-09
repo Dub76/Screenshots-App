@@ -496,13 +496,25 @@ struct ContentView: View {
         .searchable(text: $search, prompt: "Name suchen")
         .onDeleteCommand { store.trash(selectedShots); selection = [] }
         .onAppear {
-            // ⌘A selects all shown shots; while a text field (search) has focus it keeps selecting text.
+            // ⌘A selects all shown shots, ⌫ / ⌘⌫ / ⌦ move the selection to the Trash;
+            // while a text field (search) has focus they keep editing text.
+            // The grid never takes focus, so onDeleteCommand alone does not get these keys.
             selectAllMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in
-                guard e.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
-                      e.charactersIgnoringModifiers == "a",
+                // only the gallery window: the monitor also sees keys for Settings, the editor and the preview panel
+                guard e.window?.identifier?.rawValue == "main", editing == nil,
                       !(e.window?.firstResponder is NSText) else { return e }
-                selection = Set(filtered.map(\.url))
-                return nil
+                let mods = e.modifierFlags.intersection([.command, .option, .control, .shift])
+                if mods == .command, e.charactersIgnoringModifiers == "a" {
+                    selection = Set(filtered.map(\.url))
+                    return nil
+                }
+                let delete = e.keyCode == UInt16(kVK_Delete) || e.keyCode == UInt16(kVK_ForwardDelete)
+                if delete, mods.isEmpty || mods == .command, !selection.isEmpty {
+                    store.trash(selectedShots)
+                    selection = []
+                    return nil
+                }
+                return e
             }
         }
         .onDisappear {
