@@ -1,0 +1,43 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+# Screenshots-App
+
+Native macOS-App (SwiftUI/AppKit) zum Aufnehmen, Verwalten und Bearbeiten von Screenshots. Kein Xcode-Projekt, keine Abhängigkeiten, nur `swiftc`. Details in `README.md`.
+
+## Befehle
+
+- Bauen und installieren: `./build.sh` (baut nach `/Applications/Screenshots.app`, signiert mit dem ersten "Apple Development"-Zertifikat)
+- Starten: `open /Applications/Screenshots.app`
+- Tests (müssen `OK` ausgeben):
+  `swiftc -swift-version 5 test/main.swift editor.swift gallery_model.swift stitch.swift update.swift -o /tmp/screenshots-test && /tmp/screenshots-test`
+- Test-Hooks der laufenden App (Startargumente, ausgewertet in `Store.init` in `main.swift`):
+  - `open -a Screenshots --args -captureOnLaunch YES`: Vollbild-Aufnahme beim Start
+  - `open -a Screenshots --args -scrollTestRect 100,100,400,300` (optional `-scrollTestAuto YES`): 2 s Scroll-Aufnahme in diesem Bereich
+
+## Tests
+
+- `test/main.swift` ist ein Skript aus Top-Level-`assert`s, kein XCTest. Einzelne Tests lassen sich nicht auswählen; zum Eingrenzen vorübergehend Teile auskommentieren.
+- Ohne `-O` bauen, sonst fallen die `assert`s weg. Ein Fehler zeigt sich am Exit-Code (Vision schreibt eigene Meldungen nach stdout).
+- `main.swift` (enthält `@main`) und `scroll_capture.swift` sind nicht im Test-Build. Testbare Logik gehört deshalb als freie Funktion in `editor.swift`, `gallery_model.swift`, `stitch.swift` oder `update.swift`.
+- OCR-Tests laufen gegen gerenderte Bilder und den echten Safari-Screenshot `test/fixtures/safari-tabellen.png`.
+
+## Architektur
+
+- `main.swift`: App-Einstieg (`ScreenshotsApp`, Menüleiste), `Store` (zentraler `ObservableObject`: Speicherordner, Einstellungen in `UserDefaults`, Ordner-Überwachung per `DispatchSource`, Aufräumen, Aufnahme), Galerie (`ContentView`), Vorschau, Einstellungen, globales Tastenkürzel über Carbon `RegisterEventHotKey` (braucht keine Bedienungshilfen).
+- Aufnahmen laufen über `/usr/sbin/screencapture` als Prozess. Die App schreibt außerdem per `defaults` in `com.apple.screencapture`, damit die macOS-Screenshots (⌘⇧3/4/5) im selben Ordner landen; die Galerie erkennt neue Dateien über die Ordner-Überwachung, nicht über einen eigenen Aufnahmeweg.
+- Screenshots erkennt die App am Datei-Tag, das macOS beim Aufnehmen setzt (`isScreenCapture`, `captureTag`); bearbeitete Kopien haben es nicht. Fenster-Aufnahmen und Skalierung leiten sich ebenfalls aus diesen Tags ab.
+- `editor.swift`: Werkzeuge (`Tool`), Markierungen (`Mark`) als bearbeitbare Daten, die erst beim Rendern (`Picture`, `ImageRenderer`) ins Bild gehen; Blur/Verpixeln/Schwärzen (`obscured`), Lupe; OCR mit Vision inklusive eigener Lesereihenfolge (`readingOrder`: Spalten, Tabellen als Tab-getrennte Zeilen) und Wegschneiden der Fenster-Symbolleiste (`toolbarHeight`).
+- `scroll_capture.swift` + `stitch.swift`: Scroll-Screenshot nimmt wiederholt Einzelbilder auf und setzt sie über Zeilensignaturen (`rowSignatures`, `scrollOffset`) zusammen. Automatisches Scrollen braucht Bedienungshilfen.
+- `gallery_model.swift`: reine Logik der Galerie (Sortieren, Tagesgruppen, abgelaufene Screenshots).
+- `update.swift`: `Updater` prüft täglich die GitHub-Commits gegen `GitCommit` aus `Info.plist`; `build.sh` schreibt dafür `GitCommit`, `GitHubRepo` und `SourceFolder` hinein.
+
+## Regeln
+
+- Neue `.swift`-Dateien in `build.sh`, in den Test-Befehl (`README.md`, hier) und in `.github/workflows/ci.yml` eintragen (Quellen stehen in allen drei Stellen).
+- Zielplattform: macOS 14 oder neuer, Swift 5 Sprachmodus.
+- Die App aktualisiert sich selbst per `git pull --ff-only` und `./build.sh` im Quellordner (`update.swift`). Den Installationspfad in `build.sh` nicht ändern, ohne `README.md` mitzuziehen.
+- Vor einem Neubau die laufende App beenden. Bildschirmaufnahme-Freigabe bleibt nur bei stabiler Signatur erhalten.
+- Icon: Quelle ist `Icon/AppIcon.icon`, `tools/make_icon.sh` erzeugt `Resources/`. `build.sh` ruft es nur auf, wenn sich das Icon geändert hat.
+- UI-Texte und README sind deutsch.
