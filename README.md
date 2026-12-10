@@ -38,7 +38,8 @@ Eine native macOS-App mit SwiftUI und AppKit, ohne Xcode-Projekt und ohne Abhän
 
 ### ✏️ Editor
 - Eigenes Fenster, die Galerie bleibt daneben sichtbar
-- Pfeil, Rechteck, Ellipse, Stift, Textmarker, Text, Nummer, Lupe, Blur, Verpixeln, Schwärzen, Zuschneiden
+- Pfeil, Linie, Rechteck, Ellipse, Stift, Textmarker, Text, Nummer, Lupe, Blur, Verpixeln, Schwärzen, Spotlight, Zuschneiden
+- Spotlight dunkelt alles außerhalb des Rahmens ab; die Pipette kopiert die Farbe unter dem Zeiger als Hex-Wert und übernimmt sie als Zeichenfarbe
 - Markierungen bleiben bearbeitbar; Text wird direkt im Bild getippt
 - Blur, Verpixeln und Schwärzen gehen in die Pixel: Verdecktes ist danach wirklich weg
 - Rückgängig und Wiederholen, Rückfrage vor dem Verwerfen ungesicherter Änderungen
@@ -73,11 +74,11 @@ open /Applications/Screenshots.app
 | Aufnahme | | Editor-Werkzeuge | |
 |---|---|---|---|
 | ⌥⇧4 (einstellbar) | Bereich, global | <kbd>V</kbd> | Auswahl |
-| ⌘1 | Bereich | <kbd>A</kbd> / <kbd>R</kbd> / <kbd>O</kbd> | Pfeil / Rechteck / Ellipse |
+| ⌘1 | Bereich | <kbd>A</kbd> / <kbd>U</kbd> / <kbd>R</kbd> / <kbd>O</kbd> | Pfeil / Linie / Rechteck / Ellipse |
 | ⌘2 | Fenster | <kbd>P</kbd> / <kbd>H</kbd> | Stift / Textmarker |
 | ⌘3 | Bildschirm | <kbd>T</kbd> / <kbd>N</kbd> | Text / Nummer |
-| ⌘4 | Scroll-Screenshot | <kbd>L</kbd> | Lupe |
-| | | <kbd>S</kbd> / <kbd>B</kbd> / <kbd>X</kbd> | Schwärzen / Blur / Verpixeln |
+| ⌘4 | Scroll-Screenshot | <kbd>L</kbd> / <kbd>I</kbd> | Lupe / Pipette |
+| | | <kbd>S</kbd> / <kbd>B</kbd> / <kbd>X</kbd> / <kbd>F</kbd> | Schwärzen / Blur / Verpixeln / Spotlight |
 | | | <kbd>C</kbd> | Zuschneiden |
 
 In der Galerie: Pfeiltasten wählen, ⇧ + Pfeil erweitert die Auswahl, ⏎ öffnet den Editor. Im Editor: ⌘Z / ⇧⌘Z, ⌘S sichert eine Kopie, Esc schließt.
@@ -102,7 +103,7 @@ Beim ersten Start fragt die App, ob sie zwei Dinge außerhalb der App ändern da
 swiftc -swift-version 5 test/main.swift editor.swift gallery_model.swift stitch.swift update.swift -o /tmp/screenshots-test && /tmp/screenshots-test
 ```
 
-Gibt `OK` aus. Die Tests prüfen unter anderem Blur, Verpixeln, Schwärzen, Lupe, Sortierung, Tastaturnavigation, Zusammensetzen von Scroll-Screenshots, Aufräumen und die OCR samt Lesereihenfolge an gerenderten Bildern und einem echten Safari-Screenshot (`test/fixtures`). Die CI führt sie bei jedem Pull Request aus.
+Gibt `OK` aus. Die Tests prüfen unter anderem Blur, Verpixeln, Schwärzen, Lupe, Linie, Spotlight, Pipette, Sortierung, Tastaturnavigation, Zusammensetzen von Scroll-Screenshots, Aufräumen und die OCR samt Lesereihenfolge an gerenderten Bildern und einem echten Safari-Screenshot (`test/fixtures`). Die CI führt sie bei jedem Pull Request aus.
 
 Das Icon entsteht aus `Icon/AppIcon.icon`; `tools/make_icon.sh` erzeugt daraus `Resources/`.
 

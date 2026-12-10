@@ -20,6 +20,33 @@ assert(px(out, 25, 75) == px(img, 25, 75) && px(out, 150, 25) == px(img, 150, 25
 let r = MainActor.assumeIsolated { () -> CGImage? in let ir = ImageRenderer(content: Picture(base: img, marks: [])); ir.scale = 1; return ir.cgImage }!
 assert(r.width == 200 && r.height == 100, "render size \(r.width)x\(r.height)")
 
+// Every tool has its own key and sits in exactly one toolbar group.
+assert(Set(Tool.allCases.map(\.key)).count == Tool.allCases.count, "two tools share a key")
+assert(Tool.allCases.allSatisfy { t in ToolGroup.allCases.filter { $0.tools.contains(t) }.count == 1 }, "tool not in exactly one group")
+
+// Pipette: colour at a top-left point as hex; nil outside the image.
+let halves = CGContext(data: nil, width: 100, height: 100, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+halves.setFillColor(.white); halves.fill(CGRect(x: 0, y: 0, width: 100, height: 100))
+halves.setFillColor(CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 1)); halves.fill(CGRect(x: 0, y: 50, width: 100, height: 50)) // bottom-left origin: top half
+let halvesImg = halves.makeImage()!
+assert(pixel(halvesImg, x: 10, y: 10).map(hex) == "#FF0000", "pipette top: \(String(describing: pixel(halvesImg, x: 10, y: 10)))")
+assert(pixel(halvesImg, x: 10, y: 90).map(hex) == "#FFFFFF", "pipette bottom")
+assert(pixel(halvesImg, x: 100, y: 10) == nil && pixel(halvesImg, x: -1, y: 0) == nil, "pipette outside the image")
+assert(hex((r: 1, g: 171, b: 255)) == "#01ABFF", "hex format")
+
+// Line is drawn between its ends; spotlight dims only outside its rectangle.
+let white = MainActor.assumeIsolated { () -> CGImage? in
+    let ir = ImageRenderer(content: Color.white.frame(width: 200, height: 100)); ir.scale = 1; return ir.cgImage }!
+let marked = MainActor.assumeIsolated { () -> CGImage? in
+    let ir = ImageRenderer(content: Picture(base: white, marks: [
+        Mark(tool: .line, points: [CGPoint(x: 10, y: 50), CGPoint(x: 190, y: 50)], color: .black, width: 6),
+        Mark(tool: .spotlight, points: [CGPoint(x: 120, y: 10), CGPoint(x: 180, y: 40)], color: .red, width: 4)]))
+    ir.scale = 1; return ir.cgImage }!
+func gray(_ x: Int, _ y: Int) -> Int { Int(pixel(marked, x: x, y: y)!.g) }
+assert(gray(100, 50) < 60, "line missing: \(gray(100, 50))")
+assert(gray(150, 25) > 245, "spotlight dimmed its own area: \(gray(150, 25))")
+assert(gray(30, 20) < 160 && gray(150, 80) < 160, "spotlight did not dim outside: \(gray(30, 20)), \(gray(150, 80))")
+
 // Clicking selects the top-most mark; empty space selects nothing.
 let marks = [Mark(tool: .rect, points: [CGPoint(x: 10, y: 10), CGPoint(x: 100, y: 60)], color: .red, width: 4),
              Mark(tool: .arrow, points: [CGPoint(x: 50, y: 30), CGPoint(x: 150, y: 90)], color: .red, width: 4)]

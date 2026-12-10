@@ -5,13 +5,14 @@ import UniformTypeIdentifiers
 import Vision
 
 enum Tool: String, CaseIterable, Identifiable {
-    case select = "Auswahl", arrow = "Pfeil", rect = "Rechteck", ellipse = "Ellipse", pen = "Stift", highlight = "Textmarker", text = "Text", counter = "Nummer", magnify = "Lupe", blur = "Blur", pixelate = "Verpixeln", redact = "Schwärzen", crop = "Zuschneiden"
+    case select = "Auswahl", arrow = "Pfeil", line = "Linie", rect = "Rechteck", ellipse = "Ellipse", pen = "Stift", highlight = "Textmarker", text = "Text", counter = "Nummer", magnify = "Lupe", pipette = "Pipette", blur = "Blur", pixelate = "Verpixeln", redact = "Schwärzen", spotlight = "Spotlight", crop = "Zuschneiden"
     var id: Self { self }
     /// Single-key shortcut in the editor (no modifier, like Preview's and Figma's tools).
     var key: Character {
         switch self {
         case .select: "v"
         case .arrow: "a"
+        case .line: "u" // Photoshop's key; L is the magnifier
         case .rect: "r"
         case .ellipse: "o"
         case .pen: "p"
@@ -19,9 +20,11 @@ enum Tool: String, CaseIterable, Identifiable {
         case .text: "t"
         case .counter: "n"
         case .magnify: "l"
+        case .pipette: "i" // eyedropper in Photoshop and Figma
         case .blur: "b"
         case .pixelate: "x"
         case .redact: "s"
+        case .spotlight: "f" // Fokus
         case .crop: "c"
         }
     }
@@ -29,16 +32,19 @@ enum Tool: String, CaseIterable, Identifiable {
         switch self {
         case .select: "cursorarrow"
         case .arrow: "arrow.up.right"
+        case .line: "line.diagonal"
         case .rect: "rectangle"
         case .ellipse: "circle"
         case .pen: "pencil.tip"
         case .highlight: "highlighter"
         case .counter: "1.circle"
         case .magnify: "magnifyingglass"
+        case .pipette: "eyedropper"
         case .text: "textformat"
         case .blur: "drop.halffull"
         case .pixelate: "squareshape.split.3x3"
         case .redact: "rectangle.fill"
+        case .spotlight: "light.max"
         case .crop: "crop"
         }
     }
@@ -47,16 +53,16 @@ enum Tool: String, CaseIterable, Identifiable {
 /// Tools as the toolbar shows them: one segment per group, so the toolbar fits a narrow window
 /// (toolbars.md: avoid layouts that overflow by default). The group's other tools are in the pop-up next to it.
 enum ToolGroup: String, CaseIterable, Identifiable {
-    case select = "Auswahl", shapes = "Formen", draw = "Zeichnen", text = "Text", magnify = "Lupe", cover = "Abdecken", crop = "Zuschneiden"
+    case select = "Auswahl", shapes = "Formen", draw = "Zeichnen", text = "Text", magnify = "Ansehen", cover = "Abdecken", crop = "Zuschneiden"
     var id: Self { self }
     var tools: [Tool] {
         switch self {
         case .select: [.select]
-        case .shapes: [.arrow, .rect, .ellipse]
+        case .shapes: [.arrow, .line, .rect, .ellipse]
         case .draw: [.pen, .highlight]
         case .text: [.text, .counter]
-        case .magnify: [.magnify]
-        case .cover: [.redact, .blur, .pixelate]
+        case .magnify: [.magnify, .pipette]
+        case .cover: [.redact, .blur, .pixelate, .spotlight]
         case .crop: [.crop]
         }
     }
@@ -101,6 +107,10 @@ func draw(_ m: Mark, in ctx: GraphicsContext) {
             p.addLine(to: CGPoint(x: b.x + head * cos(angle + d), y: b.y + head * sin(angle + d)))
         }
         ctx.stroke(p, with: .color(m.color), style: style)
+    case .line:
+        ctx.stroke(Path { $0.move(to: a); $0.addLine(to: b) }, with: .color(m.color), style: style)
+    case .spotlight, .pipette: // spotlight: dimmed together in `Picture`; pipette makes no mark
+        break
     case .highlight:
         var p = Path()
         p.addLines(m.points)
@@ -143,6 +153,27 @@ func hit(_ marks: [Mark], at p: CGPoint, slop: CGFloat) -> Int? {
     marks.indices.reversed().first { bounds(marks[$0]).insetBy(dx: -slop, dy: -slop).contains(p) }
 }
 
+/// Everything outside the spotlight marks' rectangles: the area `Picture` dims. Overlapping spotlights stay bright together.
+func spotlight(_ spots: [Mark], size: CGSize) -> Path {
+    var holes = Path()
+    for m in spots { holes.addRect(box(m.points[0], m.points[m.points.count - 1])) }
+    return Path(CGRect(origin: .zero, size: size)).subtracting(holes)
+}
+
+/// Colour of the pixel at `x`, `y` (top-left origin) as sRGB red, green, blue; nil outside the image.
+/// Transparent pixels (window shadow) give their colour without the alpha.
+func pixel(_ img: CGImage, x: Int, y: Int) -> (r: UInt8, g: UInt8, b: UInt8)? {
+    guard x >= 0, y >= 0, x < img.width, y < img.height, let one = img.cropping(to: CGRect(x: x, y: y, width: 1, height: 1)),
+          let px = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+    px.draw(one, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+    let c = px.data!.assumingMemoryBound(to: UInt8.self)
+    func straight(_ v: UInt8) -> UInt8 { c[3] == 0 ? 0 : UInt8(min(255, Int(v) * 255 / Int(c[3]))) } // undo premultiplied alpha
+    return (straight(c[0]), straight(c[1]), straight(c[2]))
+}
+
+func hex(_ p: (r: UInt8, g: UInt8, b: UInt8)) -> String { String(format: "#%02X%02X%02X", p.r, p.g, p.b) }
+
 /// The image at full pixel size with its marks. Used for display and for export.
 struct Picture: View {
     let base: CGImage
@@ -152,7 +183,9 @@ struct Picture: View {
     var body: some View {
         Image(decorative: base, scale: 1)
             .overlay {
-                Canvas { ctx, _ in
+                Canvas { ctx, size in
+                    let spots = marks.filter { $0.tool == .spotlight }
+                    if !spots.isEmpty { ctx.fill(spotlight(spots, size: size), with: .color(.black.opacity(0.55))) }
                     for m in marks { draw(m, in: ctx) }
                     if let i = selected, marks.indices.contains(i) {
                         let w = max(2, CGFloat(base.width) / 500)
@@ -218,12 +251,8 @@ func bordered(_ img: CGImage, margin: Int) -> CGImage? {
     guard let ctx = CGContext(data: nil, width: img.width + 2 * margin, height: img.height + 2 * margin, bitsPerComponent: 8,
                               bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
                               bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-    let px = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-    if let px, let corner = img.cropping(to: CGRect(x: 0, y: 0, width: 1, height: 1)) {
-        px.draw(corner, in: CGRect(x: 0, y: 0, width: 1, height: 1))
-        let c = px.data!.assumingMemoryBound(to: UInt8.self)
-        ctx.setFillColor(red: CGFloat(c[0]) / 255, green: CGFloat(c[1]) / 255, blue: CGFloat(c[2]) / 255, alpha: 1)
+    if let c = pixel(img, x: 0, y: 0) {
+        ctx.setFillColor(red: CGFloat(c.r) / 255, green: CGFloat(c.g) / 255, blue: CGFloat(c.b) / 255, alpha: 1)
     } else { ctx.setFillColor(.white) }
     ctx.fill(CGRect(x: 0, y: 0, width: ctx.width, height: ctx.height))
     ctx.draw(img, in: CGRect(x: margin, y: margin, width: img.width, height: img.height))
@@ -578,6 +607,7 @@ struct EditorView: View {
     @State private var width: CGFloat = 4
     @State private var textAt: CGPoint? // where the text field is open, in image pixels
     @State private var newText = ""
+    @State private var picked: (hex: String, at: CGPoint)? // last pipette colour, shown briefly where it was picked
     @FocusState private var textFocused: Bool
 
     var body: some View {
@@ -730,6 +760,14 @@ struct EditorView: View {
                             .onExitCommand(perform: cancelText)
                     }
                 }
+                .overlay(alignment: .topLeading) {
+                    if let p = picked {
+                        Text("\(p.hex) kopiert").font(.callout.monospaced()).padding(6)
+                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
+                            .offset(x: p.at.x * s + 12, y: p.at.y * s + 12)
+                            .allowsHitTesting(false)
+                    }
+                }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .padding()
@@ -739,7 +777,7 @@ struct EditorView: View {
         DragGesture(minimumDistance: 0)
             .onChanged { v in
                 if tool == .select { moveSelection(v); return }
-                guard tool != .text, tool != .counter else { return } // placed on release
+                guard tool != .text, tool != .counter, tool != .pipette else { return } // placed or picked on release
                 if draft == nil { draft = Mark(tool: tool, points: [v.startLocation], color: color, width: width) }
                 if tool == .pen || tool == .highlight { draft?.points.append(v.location) } else { draft?.points = [v.startLocation, v.location] }
             }
@@ -747,6 +785,7 @@ struct EditorView: View {
                 defer { draft = nil }
                 if tool == .select { endMove(v); return }
                 if tool == .text { finishText(); textAt = v.location; return }
+                if tool == .pipette { pickColor(at: v.location); return }
                 if tool == .counter {
                     let n = marks.filter { $0.tool == .counter }.count + 1
                     commit(base, marks + [Mark(tool: .counter, points: [v.location], color: color, width: width, text: "\(n)")])
@@ -763,10 +802,23 @@ struct EditorView: View {
                     if radius > 5, let flat = render() { commit(magnified(flat, center: a, radius: radius), []) }
                 case .crop:
                     if r.width > 2, r.height > 2, let flat = render(), let c = flat.cropping(to: r) { commit(c, []) }
+                case .spotlight: // a click without a drag would dim the whole image
+                    if r.width > 2, r.height > 2 { commit(base, marks + [d]) }
                 default:
                     commit(base, marks + [d])
                 }
             }
+    }
+
+    /// Copies the hex code of the colour under `p` (marks included) and makes it the drawing colour.
+    private func pickColor(at p: CGPoint) {
+        guard let img = render(), let c = pixel(img, x: Int(p.x), y: Int(p.y)) else { return }
+        let code = hex(c)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(code, forType: .string)
+        color = Color(.sRGB, red: Double(c.r) / 255, green: Double(c.g) / 255, blue: Double(c.b) / 255)
+        picked = (code, p)
+        Task { try? await Task.sleep(for: .seconds(2)); if picked?.hex == code { picked = nil } }
     }
 
     private func moveSelection(_ v: DragGesture.Value) {
