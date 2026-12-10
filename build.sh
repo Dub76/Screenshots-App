@@ -1,12 +1,22 @@
 #!/bin/zsh
-# Builds Screenshots.app into /Applications.
+# Builds Screenshots.app into /Applications. It updates itself from this clone (git pull + build.sh, update.swift).
+# SPARKLE=1 APP=<path> ./build.sh builds the app for the DMG instead: it updates through Sparkle and the
+# appcast of the GitHub releases, and knows nothing about this clone.
 set -euo pipefail
 cd "${0:A:h}"
-APP="/Applications/Screenshots.app"
+APP="${APP:-/Applications/Screenshots.app}"
+SPARKLE="${SPARKLE:-}"
+# EdDSA key that signs the updates (vendor/Sparkle/bin/generate_keys; the private key is in the keychain).
+SPARKLE_PUBLIC_KEY="nYHBaf0mg/HRokMWRvVJ5RtTjfDdLF0/h4phAhgV0ew="
 # Earlier builds went to ~/Applications; remove that copy so only one app exists.
-rm -rf "$HOME/Applications/Screenshots.app"
+[[ -n "$SPARKLE" ]] || rm -rf "$HOME/Applications/Screenshots.app"
 mkdir -p "$APP/Contents/MacOS"
-swiftc -O -swift-version 5 -parse-as-library main.swift editor.swift gallery_model.swift stitch.swift scroll_capture.swift update.swift -o "$APP/Contents/MacOS/Screenshots"
+flags=()
+if [[ -n "$SPARKLE" ]]; then
+  tools/fetch_sparkle.sh
+  flags=(-D SPARKLE -F vendor/Sparkle -framework Sparkle -Xlinker -rpath -Xlinker @executable_path/../Frameworks)
+fi
+swiftc -O -swift-version 5 -parse-as-library "${flags[@]}" main.swift editor.swift gallery_model.swift stitch.swift scroll_capture.swift update.swift -o "$APP/Contents/MacOS/Screenshots"
 cat > "$APP/Contents/Info.plist" <<'EOF'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -30,7 +40,12 @@ plutil -insert CFBundleVersion -string "$(git rev-list --count HEAD 2>/dev/null 
 # For the update check (update.swift): built commit, GitHub repository and this folder, which an update pulls and rebuilds.
 commit=$(git rev-parse HEAD 2>/dev/null || true)
 repo=$(git remote get-url origin 2>/dev/null | sed -nE 's#^.*github\.com[:/]([^/]+/[^/]+)$#\1#p' | sed 's/\.git$//')
-if [[ -n "$commit" && -n "$repo" ]]; then
+if [[ -n "$SPARKLE" ]]; then
+  [[ -n "$repo" ]] || { echo "Kein GitHub-Repository als origin, Sparkle braucht es für den Appcast." >&2; exit 1; }
+  plutil -insert SUFeedURL -string "https://github.com/$repo/releases/latest/download/appcast.xml" "$APP/Contents/Info.plist"
+  plutil -insert SUPublicEDKey -string "$SPARKLE_PUBLIC_KEY" "$APP/Contents/Info.plist"
+  plutil -insert SUEnableAutomaticChecks -bool YES "$APP/Contents/Info.plist"
+elif [[ -n "$commit" && -n "$repo" ]]; then
   plutil -insert GitCommit -string "$commit" "$APP/Contents/Info.plist"
   plutil -insert GitHubRepo -string "$repo" "$APP/Contents/Info.plist"
   plutil -insert SourceFolder -string "$PWD" "$APP/Contents/Info.plist"
@@ -40,11 +55,26 @@ car=Resources/Assets.car
 if [[ ! -f "$car" || -n "$(find Icon/AppIcon.icon -newer "$car" | head -1)" ]]; then tools/make_icon.sh; fi
 mkdir -p "$APP/Contents/Resources"
 cp -X "$car" Resources/AppIcon.icns "$APP/Contents/Resources/"
+# Sparkle.framework into the bundle. The app is not sandboxed, so Sparkle's XPC services are not needed.
+fw="$APP/Contents/Frameworks/Sparkle.framework"
+rm -rf "$APP/Contents/Frameworks"
+if [[ -n "$SPARKLE" ]]; then
+  mkdir -p "$APP/Contents/Frameworks"
+  ditto vendor/Sparkle/Sparkle.framework "$fw"
+  rm -rf "$fw/Versions/Current/XPCServices" "$fw/XPCServices"
+  cp vendor/Sparkle/LICENSE "$APP/Contents/Resources/Sparkle-LICENSE.txt"
+fi
 # A stable identity keeps the Screen Recording permission across rebuilds; ad-hoc ("-") loses it every build.
 # First choice: the app's own certificate (tools/make_signing_cert.sh), then an Apple Development certificate.
 identities=$(security find-identity -v -p codesigning)
 identity=$(print -r -- "$identities" | awk -F'"' '$2 == "Screenshots Signing" {print $2; exit}')
 [[ -n "$identity" ]] || identity=$(print -r -- "$identities" | awk -F'"' '/Apple Development/ {print $2; exit}')
+# Inside out, without --deep: Sparkle's helpers, the framework, then the app.
+if [[ -n "$SPARKLE" ]]; then
+  for part in "$fw/Versions/Current/Autoupdate" "$fw/Versions/Current/Updater.app" "$fw"; do
+    codesign --force --sign "${identity:--}" "$part"
+  done
+fi
 codesign --force --sign "${identity:--}" "$APP"
 echo "Signiert mit: ${identity:-ad-hoc (Berechtigungen gehen bei jedem Build verloren)}"
 echo "Gebaut: $APP"

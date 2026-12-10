@@ -10,6 +10,7 @@ Native macOS-App (SwiftUI/AppKit) zum Aufnehmen, Verwalten und Bearbeiten von Sc
 
 - Bauen und installieren: `./build.sh` (baut nach `/Applications/Screenshots.app`, signiert mit dem eigenen Zertifikat "Screenshots Signing" aus `tools/make_signing_cert.sh`, sonst "Apple Development", sonst ad hoc)
 - Starten: `open /Applications/Screenshots.app`
+- DMG-Build mit Sparkle-Updates: `SPARKLE=1 APP=/tmp/Screenshots.app ./build.sh` (lädt Sparkle per `tools/fetch_sparkle.sh` nach `vendor/`, kompiliert mit `-D SPARKLE`, schreibt `SUFeedURL`/`SUPublicEDKey` statt `GitCommit`/`SourceFolder`)
 - Tests (müssen `OK` ausgeben):
   `swiftc -swift-version 5 test/main.swift editor.swift gallery_model.swift stitch.swift update.swift -o /tmp/screenshots-test && /tmp/screenshots-test`
 - Test-Hooks der laufenden App (Startargumente, ausgewertet in `Store.init` in `main.swift`):
@@ -31,7 +32,7 @@ Native macOS-App (SwiftUI/AppKit) zum Aufnehmen, Verwalten und Bearbeiten von Sc
 - `editor.swift`: Werkzeuge (`Tool`), Markierungen (`Mark`) als bearbeitbare Daten, die erst beim Rendern (`Picture`, `ImageRenderer`) ins Bild gehen; Blur/Verpixeln/Schwärzen (`obscured`), Lupe; OCR mit Vision inklusive eigener Lesereihenfolge (`readingOrder`: Spalten, Tabellen als Tab-getrennte Zeilen) und Wegschneiden der Fenster-Symbolleiste (`toolbarHeight`).
 - `scroll_capture.swift` + `stitch.swift`: Scroll-Screenshot nimmt wiederholt Einzelbilder auf und setzt sie über Zeilensignaturen (`rowSignatures`, `scrollOffset`) zusammen. Automatisches Scrollen braucht Bedienungshilfen.
 - `gallery_model.swift`: reine Logik der Galerie (Sortieren, Tagesgruppen, abgelaufene Screenshots).
-- `update.swift`: `Updater` prüft täglich die GitHub-Commits gegen `GitCommit` aus `Info.plist`, meldet ein neues Update einmal per Mitteilung (`UserNotifications`) und zeigt vor dem Installieren die Änderungsliste (`newChanges`); `build.sh` schreibt dafür `GitCommit`, `GitHubRepo` und `SourceFolder` hinein.
+- `update.swift`: `Updater` prüft täglich die GitHub-Commits gegen `GitCommit` aus `Info.plist`, meldet ein neues Update einmal per Mitteilung (`UserNotifications`) und zeigt vor dem Installieren die Änderungsliste (`newChanges`); `build.sh` schreibt dafür `GitCommit`, `GitHubRepo` und `SourceFolder` hinein. Im DMG-Build (`#if SPARKLE`) übernimmt Sparkle (`SPUStandardUpdaterController` in `Updater`), `Updater.enabled` ist dann false.
 
 ## Regeln
 

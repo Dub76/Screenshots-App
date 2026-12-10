@@ -1,5 +1,8 @@
 import AppKit
 import UserNotifications
+#if SPARKLE
+import Sparkle
+#endif
 
 /// How many commits `main` on GitHub is ahead of the built commit, from the compare API's answer
 /// (`GET /repos/<owner>/<repo>/compare/<built>...main`). 0 when the build is current or newer, nil if unreadable.
@@ -61,6 +64,16 @@ func adoptDefaults(from old: String, into domain: String, _ d: UserDefaults = .s
     private var folder: String? { info["SourceFolder"] as? String }   // local clone build.sh ran in
     var enabled: Bool { commit != nil && repo != nil && folder != nil }
     private var timer: Timer?
+
+#if SPARKLE
+    /// DMG build (SPARKLE=1 ./build.sh): Sparkle checks the appcast in Info.plist daily, asks and installs.
+    private let sparkle = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
+    let usesSparkle = true
+    func checkWithSparkle() { sparkle.checkForUpdates(nil) }
+#else
+    let usesSparkle = false
+    func checkWithSparkle() {}
+#endif
 
     override init() {
         super.init()
