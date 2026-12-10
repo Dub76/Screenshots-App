@@ -24,3 +24,9 @@ jobs:
       # Same sources as build.sh, without signing or installing.
       - name: Build
         run: swiftc -O -swift-version 5 -parse-as-library main.swift editor.swift gallery_model.swift stitch.swift scroll_capture.swift update.swift -o "$RUNNER_TEMP/Screenshots"
+
+      # DMG build: same sources with Sparkle (flags as in build.sh with SPARKLE=1).
+      - name: Build mit Sparkle
+        run: |
+          tools/fetch_sparkle.sh
+          swiftc -O -swift-version 5 -parse-as-library -D SPARKLE -F vendor/Sparkle -framework Sparkle -Xlinker -rpath -Xlinker @executable_path/../Frameworks main.swift editor.swift gallery_model.swift stitch.swift scroll_capture.swift update.swift -o "$RUNNER_TEMP/Screenshots-Sparkle"

@@ -68,6 +68,8 @@ open /Applications/Screenshots.app
 
 Signiert wird mit dem eigenen Zertifikat „Screenshots Signing“, sonst mit dem ersten „Apple Development“-Zertifikat im Schlüsselbund, sonst ad hoc. Ad hoc fragt macOS nach jedem Build erneut nach der Freigabe „Bildschirmaufnahme“. Das eigene Zertifikat legt `tools/make_signing_cert.sh` einmalig an: selbst signiert, 10 Jahre gültig, mit Sicherung (`.p12`) unter `~/Documents/Screenshots-Signing` und deren Passwort im Schlüsselbund. Die Sicherung gehört zusätzlich in einen Passwort-Manager. Ohne dieses Zertifikat müssen alle Nutzer die Freigaben nach dem nächsten Update neu erteilen.
 
+`SPARKLE=1 APP=<Pfad> ./build.sh` baut die App für ein DMG: Sie aktualisiert sich dann nicht aus dem Klon, sondern über [Sparkle](https://sparkle-project.org) und den Appcast der GitHub-Releases (`releases/latest/download/appcast.xml`). Sparkle lädt `tools/fetch_sparkle.sh` in einer festen Version nach `vendor/` (nicht im Repo) und prüft die Prüfsumme. Updates signiert ein EdDSA-Schlüssel; der private liegt im Schlüsselbund (Konto `screenshots-app`), eine Sicherung gehört wie das Zertifikat in den Passwort-Manager. Der normale Build und die Tests brauchen Sparkle nicht.
+
 > [!NOTE]
 > Releases enthalten nur den Quellcode, keine fertige App. Aus einem Klon gebaut, hält sich die App über den Update-Check selbst aktuell.
 

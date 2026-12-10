@@ -1027,6 +1027,9 @@ struct MenuContent: View {
             } else {
                 Button("Nach Updates suchen") { Task { await updater.check(manual: true) } }
             }
+        } else if updater.usesSparkle {
+            Divider()
+            Button("Nach Updates suchen") { updater.checkWithSparkle() }
         }
         Divider()
         Button("Beenden") { NSApp.terminate(nil) }.keyboardShortcut("q")
