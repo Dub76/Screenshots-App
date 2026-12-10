@@ -13,6 +13,22 @@ jobs:
           /usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -days 2 -config c.cnf -keyout k.pem -out c.pem
           /usr/bin/openssl pkcs12 -export -inkey k.pem -in c.pem -name "Screenshots Signing" -passout pass:testpw -out t.p12
           { echo "SIGNING_P12=$(base64 -i t.p12 | tr -d '\n')"; echo "SIGNING_P12_PASSWORD=testpw"; } >> "$GITHUB_ENV"
+      - name: Experiment Vertrauen
+        continue-on-error: true
+        run: |
+          cd "$RUNNER_TEMP"
+          kc="$RUNNER_TEMP/exp.keychain-db"
+          security create-keychain -p x "$kc"; security unlock-keychain -p x "$kc"
+          security import t.p12 -k "$kc" -P testpw -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k x "$kc" > /dev/null
+          security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
+          echo "== ohne -v"; security find-identity -p codesigning
+          echo "== mit -v"; security find-identity -v -p codesigning
+          cp /bin/ls a; codesign --force --sign "Screenshots Signing" a && echo "A: codesign ohne Vertrauen OK" || echo "A: codesign ohne Vertrauen FAIL"
+          sudo security add-trusted-cert -d -r trustRoot -p codeSign -k "$kc" c.pem && echo "B: admin trust OK" || echo "B: admin trust FAIL"
+          security add-trusted-cert -r trustRoot -p codeSign -k "$kc" c.pem && echo "C: user trust OK" || echo "C: user trust FAIL"
+          echo "== mit -v danach"; security find-identity -v -p codesigning
+          security list-keychains -d user -s login.keychain; security delete-keychain "$kc"
       - name: Schritte aus release.yml
         run: |
           yq '.jobs.release.steps[1].run' .github/workflows/release.yml > "$RUNNER_TEMP/s1.sh"
