@@ -1,7 +1,8 @@
 #!/bin/zsh
 # Builds a release for GitHub: the universal app with Sparkle (SPARKLE=1 ./build.sh), a DMG with a link to
 # Programme, its .sha256, and appcast.xml signed with the EdDSA key from the keychain (account screenshots-app).
-# Run on a clean main at a tag vX.Y.Z. Publishing (pushing the tag, the release, the upload) stays manual: README.
+# Run on a clean main at a tag vX.Y.Z. Publishing stays manual (README); pushing the tag also runs release.yml,
+# which builds the same on GitHub Actions and uploads it as a draft release.
 set -euo pipefail
 cd "${0:A:h}"
 tag=$(git describe --tags --exact-match --match 'v[0-9]*' 2>/dev/null) \
@@ -40,7 +41,10 @@ prev=$(git describe --tags --abbrev=0 --match 'v[0-9]*' "$tag^" 2>/dev/null || t
 # appcast.xml for releases/latest/download/appcast.xml: only this version, which Sparkle needs to offer the update.
 mkdir "$out/appcast"
 cp "$out/$name.dmg" "$out/$name.html" "$out/appcast/"
-vendor/Sparkle/bin/generate_appcast --account screenshots-app --embed-release-notes \
+# The EdDSA key comes from the keychain, or on GitHub Actions from a file (SPARKLE_ED_KEY_FILE, release.yml).
+key=(--account screenshots-app)
+[[ -z "${SPARKLE_ED_KEY_FILE:-}" ]] || key=(--ed-key-file "$SPARKLE_ED_KEY_FILE")
+vendor/Sparkle/bin/generate_appcast "${key[@]}" --embed-release-notes \
   --download-url-prefix "https://github.com/$repo/releases/download/$tag/" "$out/appcast"
 mv "$out/appcast/appcast.xml" "$out/appcast.xml"
 rm -rf "$out/appcast"

@@ -1,0 +1,81 @@
+name: Release
+
+# Pushing a tag vX.Y.Z builds the release with release.sh and uploads it as a draft. Publishing the draft
+# (and so the update for all users) stays a manual click on the release page.
+on:
+  push:
+    tags: ['v[0-9]*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-latest
+    steps:
+      # Full history: build.sh takes the version from the tag and the build number from the commit count.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # The certificate "Screenshots Signing" in a keychain of its own, trusted for code signing like
+      # tools/make_signing_cert.sh does it on the Mac, so release.sh finds it with find-identity -v.
+      - name: Zertifikat einrichten
+        env:
+          SIGNING_P12: ${{ secrets.SIGNING_P12 }}
+          SIGNING_P12_PASSWORD: ${{ secrets.SIGNING_P12_PASSWORD }}
+        run: |
+          [[ -n "$SIGNING_P12" && -n "$SIGNING_P12_PASSWORD" ]] || { echo "Secrets SIGNING_P12 und SIGNING_P12_PASSWORD fehlen (README › Release per GitHub Actions)." >&2; exit 1; }
+          kc="$RUNNER_TEMP/signing.keychain-db"
+          kcpass=$(openssl rand -base64 24)
+          security create-keychain -p "$kcpass" "$kc"
+          security set-keychain-settings -lut 3600 "$kc"
+          security unlock-keychain -p "$kcpass" "$kc"
+          echo "$SIGNING_P12" | base64 --decode > "$RUNNER_TEMP/signing.p12"
+          security import "$RUNNER_TEMP/signing.p12" -k "$kc" -P "$SIGNING_P12_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$kcpass" "$kc" > /dev/null
+          security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
+          # Trust without a password prompt: the runner has no one to answer it.
+          openssl pkcs12 -in "$RUNNER_TEMP/signing.p12" -passin env:SIGNING_P12_PASSWORD -nokeys -clcerts -out "$RUNNER_TEMP/signing.pem" 2>/dev/null \
+            || openssl pkcs12 -legacy -in "$RUNNER_TEMP/signing.p12" -passin env:SIGNING_P12_PASSWORD -nokeys -clcerts -out "$RUNNER_TEMP/signing.pem"
+          sudo security authorizationdb write com.apple.trust-settings.admin allow
+          sudo security add-trusted-cert -d -r trustRoot -p codeSign -k "$kc" "$RUNNER_TEMP/signing.pem"
+          rm "$RUNNER_TEMP/signing.p12"
+          security find-identity -v -p codesigning
+
+      - name: Release bauen
+        env:
+          SPARKLE_ED_KEY: ${{ secrets.SPARKLE_ED_KEY }}
+        run: |
+          [[ -n "$SPARKLE_ED_KEY" ]] || { echo "Secret SPARKLE_ED_KEY fehlt (README › Release per GitHub Actions)." >&2; exit 1; }
+          export SPARKLE_ED_KEY_FILE="$RUNNER_TEMP/sparkle.key"
+          printf '%s' "$SPARKLE_ED_KEY" > "$SPARKLE_ED_KEY_FILE"
+          # The checkout gives every file the same age; keep build.sh from rebuilding the icon (needs Icon Composer).
+          touch Resources/Assets.car Resources/AppIcon.icns
+          ./release.sh
+          rm "$SPARKLE_ED_KEY_FILE"
+
+      - name: Entwurf hochladen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$GITHUB_REF_NAME
+          v=${tag#v}
+          prev=$(git describe --tags --abbrev=0 --match 'v[0-9]*' "$tag^" 2>/dev/null || true)
+          {
+            echo "## Installation"
+            echo
+            echo "1. \`Screenshots-$v.dmg\` öffnen und **Screenshots** in „Programme“ ziehen."
+            echo "2. Beim ersten Öffnen blockiert macOS die App, weil sie nicht von Apple notarisiert ist: **Systemeinstellungen › Datenschutz & Sicherheit**, unten bei „Sicherheit“ auf **„Dennoch öffnen“** klicken und mit dem Passwort bestätigen."
+            echo "3. Danach „Bildschirmaufnahme“ freigeben (für Scroll-Screenshots auch „Bedienungshilfen“)."
+            echo
+            echo "Updates kommen danach automatisch über die App."
+            echo
+            echo "Prüfsumme: \`shasum -a 256 -c Screenshots-$v.dmg.sha256\`"
+            echo
+            echo "## Änderungen${prev:+ seit ${prev#v}}"
+            echo
+            git log --no-merges --format='- %s' ${prev:+$prev..}$tag
+          } > "$RUNNER_TEMP/notes.md"
+          gh release create "$tag" --draft --verify-tag --title "Screenshots $v" --notes-file "$RUNNER_TEMP/notes.md" \
+            "dist/$v/Screenshots-$v.dmg" "dist/$v/Screenshots-$v.dmg.sha256" "dist/$v/appcast.xml"
