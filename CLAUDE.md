@@ -31,7 +31,7 @@ Native macOS-App (SwiftUI/AppKit) zum Aufnehmen, Verwalten und Bearbeiten von Sc
 - `editor.swift`: Werkzeuge (`Tool`), Markierungen (`Mark`) als bearbeitbare Daten, die erst beim Rendern (`Picture`, `ImageRenderer`) ins Bild gehen; Blur/Verpixeln/Schwärzen (`obscured`), Lupe; OCR mit Vision inklusive eigener Lesereihenfolge (`readingOrder`: Spalten, Tabellen als Tab-getrennte Zeilen) und Wegschneiden der Fenster-Symbolleiste (`toolbarHeight`).
 - `scroll_capture.swift` + `stitch.swift`: Scroll-Screenshot nimmt wiederholt Einzelbilder auf und setzt sie über Zeilensignaturen (`rowSignatures`, `scrollOffset`) zusammen. Automatisches Scrollen braucht Bedienungshilfen.
 - `gallery_model.swift`: reine Logik der Galerie (Sortieren, Tagesgruppen, abgelaufene Screenshots).
-- `update.swift`: `Updater` prüft täglich die GitHub-Commits gegen `GitCommit` aus `Info.plist`; `build.sh` schreibt dafür `GitCommit`, `GitHubRepo` und `SourceFolder` hinein.
+- `update.swift`: `Updater` prüft täglich die GitHub-Commits gegen `GitCommit` aus `Info.plist`, meldet ein neues Update einmal per Mitteilung (`UserNotifications`) und zeigt vor dem Installieren die Änderungsliste (`newChanges`); `build.sh` schreibt dafür `GitCommit`, `GitHubRepo` und `SourceFolder` hinein.
 
 ## Regeln
 

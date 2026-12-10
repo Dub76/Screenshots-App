@@ -1023,7 +1023,7 @@ struct MenuContent: View {
             if updater.installing {
                 Text("Update wird installiert …")
             } else if updater.available > 0 {
-                Button("Update installieren (\(updater.available) neue Änderung\(updater.available == 1 ? "" : "en"))") { updater.install() }
+                Button("Update installieren (\(updater.available) neue Änderung\(updater.available == 1 ? "" : "en"))") { updater.confirmInstall() }
             } else {
                 Button("Nach Updates suchen") { Task { await updater.check(manual: true) } }
             }
