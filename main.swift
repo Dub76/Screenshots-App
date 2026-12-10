@@ -345,6 +345,11 @@ func isScreenCapture(_ url: URL) -> Bool {
         NSApp.activate()
     }
 
+    /// Pins the file as a floating picture (pin.swift); NSImage reads its size in points from the file's resolution.
+    func pin(url: URL) {
+        if let img = NSImage(contentsOf: url) { Pins.shared.pin(img) }
+    }
+
     func copy(url: URL) {
         guard let img = NSImage(contentsOf: url) else { return }
         NSPasteboard.general.clearContents()
@@ -585,6 +590,7 @@ struct ContentView: View {
         if n == 1 {
             Button("Bearbeiten") { edit(shot.url) }
             Button("In Vorschau öffnen") { store.openInPreview(shot) }
+            Button("Anheften") { store.pin(url: shot.url) }
             Button("Text kopieren (OCR)") { store.copyText(shot) }
             Button("Umbenennen …") { startRename(shot) }
             Divider()
@@ -884,6 +890,8 @@ struct CapturePreview: View {
             HStack {
                 Button("Kopieren") { store.copy(url: url); PreviewPanel.close() }
                 Button("Bearbeiten") { PreviewPanel.close(); store.requestEdit(url) }
+                Button("Anheften") { store.pin(url: url); PreviewPanel.close() }
+                    .help("Als schwebendes Fenster immer im Vordergrund zeigen")
                 Button("Löschen", role: .destructive) { store.trash(url: url); PreviewPanel.close() }
             }
             .controlSize(.small)
@@ -1012,6 +1020,7 @@ let keyNames: [Int: String] = {
 struct MenuContent: View {
     @ObservedObject var store: Store
     @ObservedObject var updater: Updater
+    @ObservedObject private var pins = Pins.shared
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
@@ -1024,6 +1033,11 @@ struct MenuContent: View {
         Picker("Selbstauslöser", selection: $store.timer) {
             Text("Aus").tag(0)
             ForEach([3, 5, 10], id: \.self) { Text("\($0) Sekunden").tag($0) }
+        }
+        if !pins.panels.isEmpty {
+            Divider()
+            if pins.clickThrough { Button("Durchklicken beenden") { pins.endClickThrough() } }
+            Button("Angeheftete lösen (\(pins.panels.count))") { pins.closeAll() }
         }
         Divider()
         Button("Galerie öffnen") { openWindow(id: "main"); NSApp.activate() }
@@ -1089,6 +1103,9 @@ struct AppCommands: Commands {
             Button("Letzte Aufnahme kopieren") { if let s = store.shots.first { store.copy(url: s.url); PreviewPanel.close() } }
                 .disabled(store.shots.isEmpty)
             Button("Letzte Aufnahme bearbeiten") { if let s = store.shots.first { PreviewPanel.close(); store.requestEdit(s.url) } }
+                .disabled(store.shots.isEmpty)
+            Button("Letzte Aufnahme anheften") { if let s = store.shots.first { store.pin(url: s.url); PreviewPanel.close() } }
+                .keyboardShortcut("p", modifiers: [.command, .shift])
                 .disabled(store.shots.isEmpty)
             Button("Letzte Aufnahme in den Papierkorb legen") { if let s = store.shots.first { store.trash(url: s.url); PreviewPanel.close() } }
                 .disabled(store.shots.isEmpty)

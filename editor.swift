@@ -788,6 +788,10 @@ struct EditorView: View {
                 .help("Drehen, Spiegeln, Größe ändern, Rahmen")
             }
             ToolbarItem {
+                Button(action: pin) { Label("Anheften", systemImage: "pin") }
+                    .help("Bild mit Markierungen als schwebendes Fenster immer im Vordergrund zeigen")
+            }
+            ToolbarItem {
                 Button(action: copyText) {
                     Label("Text kopieren", systemImage: "text.viewfinder")
                 }
@@ -980,6 +984,14 @@ struct EditorView: View {
         guard let flat = render() else { return }
         selected = nil
         commit(transformed(flat, op), [], op.name)
+    }
+
+    /// Pins the picture as it looks now, marks included, at the screen's point size.
+    private func pin() {
+        finishText()
+        guard let img = render() else { return }
+        let scale = NSScreen.main?.backingScaleFactor ?? 2
+        Pins.shared.pin(NSImage(cgImage: img, size: NSSize(width: CGFloat(img.width) / scale, height: CGFloat(img.height) / scale)))
     }
 
     private func copyText() {
