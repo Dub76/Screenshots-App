@@ -29,6 +29,7 @@ Eine native macOS-App mit SwiftUI und AppKit, ohne Xcode-Projekt und ohne Abhän
 - Globales, einstellbares Tastenkürzel (Standard ⌥⇧4) und Menü in der Menüleiste
 - **Vorschau** nach jeder Aufnahme, auch für ⌘⇧3/4/5: kopieren, bearbeiten, löschen oder herausziehen; wahlweise öffnet sich gleich der Editor
 - Automatisch in die Zwischenablage (abschaltbar)
+- **Anheften:** Screenshot als schwebendes Fenster immer im Vordergrund, auf allen Spaces (aus Vorschau, Galerie, Editor oder ⇧⌘P für die letzte Aufnahme). Verschieben durch Ziehen, Größe an den Rändern; Rechtsklick für Deckkraft, Originalgröße, Durchklicken und Kopieren; Esc oder Doppelklick löst es. Durchklicken beenden und alle lösen geht über das Menüleisten-Symbol.
 
 ### 🗂️ Galerie
 - Gruppen nach Tag, sortiert nach Datum, Name oder Größe
@@ -174,7 +175,7 @@ In `dist/<Version>/` liegen das Universal-DMG (Apple Silicon und Intel, mit Verk
 ### Tests
 
 ```bash
-swiftc -swift-version 5 test/main.swift editor.swift gallery_model.swift stitch.swift update.swift -o /tmp/screenshots-test && /tmp/screenshots-test
+swiftc -swift-version 5 test/main.swift editor.swift gallery_model.swift stitch.swift update.swift pin.swift -o /tmp/screenshots-test && /tmp/screenshots-test
 ```
 
 Gibt `OK` aus. Die Tests prüfen unter anderem Blur, Verpixeln, Schwärzen, Lupe, Linie, Spotlight, Pipette, Sortierung, Tastaturnavigation, Zusammensetzen von Scroll-Screenshots, Aufräumen und die OCR samt Lesereihenfolge an gerenderten Bildern und einem echten Safari-Screenshot (`test/fixtures`). Die CI führt sie bei jedem Pull Request aus.

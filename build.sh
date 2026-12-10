@@ -16,7 +16,7 @@ if [[ -n "$SPARKLE" ]]; then
   tools/fetch_sparkle.sh
   flags=(-D SPARKLE -F vendor/Sparkle -framework Sparkle -Xlinker -rpath -Xlinker @executable_path/../Frameworks)
 fi
-sources=(main.swift store.swift gallery.swift preview.swift settings.swift editor.swift gallery_model.swift stitch.swift scroll_capture.swift update.swift)
+sources=(main.swift store.swift gallery.swift preview.swift settings.swift editor.swift gallery_model.swift stitch.swift scroll_capture.swift update.swift pin.swift)
 if [[ -n "$SPARKLE" ]]; then
   # The DMG is for any Mac: Apple silicon and Intel in one binary (Sparkle.framework is universal already).
   bin=$(mktemp -d)

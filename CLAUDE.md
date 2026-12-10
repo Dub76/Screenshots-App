@@ -13,7 +13,7 @@ Native macOS-App (SwiftUI/AppKit) zum Aufnehmen, Verwalten und Bearbeiten von Sc
 - DMG-Build mit Sparkle-Updates: `SPARKLE=1 APP=/tmp/Screenshots.app ./build.sh` (lädt Sparkle per `tools/fetch_sparkle.sh` nach `vendor/`, kompiliert mit `-D SPARKLE`, schreibt `SUFeedURL`/`SUPublicEDKey` statt `GitCommit`/`SourceFolder`)
 - Release bauen (auf dem Mac, sauberer Stand mit Tag `vX.Y.Z`): `./release.sh` → `dist/<Version>/` mit Universal-DMG, `.sha256`, `appcast.xml`. Veröffentlichen (Tag pushen, GitHub-Release) nur mit Markus' Freigabe.
 - Tests (müssen `OK` ausgeben):
-  `swiftc -swift-version 5 test/main.swift editor.swift gallery_model.swift stitch.swift update.swift -o /tmp/screenshots-test && /tmp/screenshots-test`
+  `swiftc -swift-version 5 test/main.swift editor.swift gallery_model.swift stitch.swift update.swift pin.swift -o /tmp/screenshots-test && /tmp/screenshots-test`
 - Test-Hooks der laufenden App (Startargumente, ausgewertet in `Store.init` in `store.swift`):
   - `open -a Screenshots --args -captureOnLaunch YES`: Vollbild-Aufnahme beim Start
   - `open -a Screenshots --args -scrollTestRect 100,100,400,300` (optional `-scrollTestAuto YES`): 2 s Scroll-Aufnahme in diesem Bereich
@@ -32,6 +32,7 @@ Native macOS-App (SwiftUI/AppKit) zum Aufnehmen, Verwalten und Bearbeiten von Sc
 - `gallery.swift`: Galerie (`ContentView`, `Cell`, `Thumb`) und das Editorfenster (`EditorWindow`).
 - `preview.swift`: schwebende Vorschau nach einer Aufnahme (`PreviewPanel`, `CapturePreview`).
 - `settings.swift`: Einstellungen (`SettingsView`, Tastennamen `keyNames`) und der Erststart-Dialog (`FirstRunView`).
+- `pin.swift`: Anheften. `Pins.shared` (`ObservableObject`, das Menüleisten-Menü zeigt daraus „Durchklicken beenden“/„Angeheftete lösen“) hält die `PinPanel`s (`NSPanel`, `.floating`, alle Spaces). Ohne `Store`, damit der Editor es im Test-Build nutzen kann.
 - Aufnahmen laufen über `/usr/sbin/screencapture` als Prozess. Die App schreibt außerdem per `defaults` in `com.apple.screencapture`, damit die macOS-Screenshots (⌘⇧3/4/5) im selben Ordner landen; die Galerie erkennt neue Dateien über die Ordner-Überwachung, nicht über einen eigenen Aufnahmeweg.
 - Screenshots erkennt die App am Datei-Tag, das macOS beim Aufnehmen setzt (`isScreenCapture`, `captureTag`); bearbeitete Kopien haben es nicht. Fenster-Aufnahmen und Skalierung leiten sich ebenfalls aus diesen Tags ab.
 - `editor.swift`: Werkzeuge (`Tool`), Markierungen (`Mark`) als bearbeitbare Daten, die erst beim Rendern (`Picture`, `ImageRenderer`) ins Bild gehen; Blur/Verpixeln/Schwärzen (`obscured`), Lupe; OCR mit Vision inklusive eigener Lesereihenfolge (`readingOrder`: Spalten, Tabellen als Tab-getrennte Zeilen) und Wegschneiden der Fenster-Symbolleiste (`toolbarHeight`).

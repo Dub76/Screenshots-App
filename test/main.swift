@@ -391,4 +391,9 @@ assert(gridMove(gc, from: 4, .down, columns: 3) == 6 && gridMove(gc, from: 3, .d
 assert(gridMove(gc, from: 6, .up, columns: 3) == 4 && gridMove(gc, from: 5, .up, columns: 3) == 3, "up into last row of previous section")
 assert(gridMove(gc, from: 4, .up, columns: 3) == 1 && gridMove(gc, from: 1, .up, columns: 3) == nil, "up inside section, top edge")
 assert(gridMove(gc, from: 6, .down, columns: 3) == nil && gridMove([3], from: 1, .down, columns: 1) == 2, "bottom edge, one column")
+// Pinned pictures: own size, shrunk to the limit with the aspect ratio kept
+assert(pinSize(CGSize(width: 400, height: 300), fitting: CGSize(width: 800, height: 600)) == CGSize(width: 400, height: 300), "fits as is")
+assert(pinSize(CGSize(width: 1600, height: 400), fitting: CGSize(width: 800, height: 600)) == CGSize(width: 800, height: 200), "too wide")
+assert(pinSize(CGSize(width: 300, height: 3000), fitting: CGSize(width: 800, height: 600)) == CGSize(width: 60, height: 600), "scroll shot")
+assert(pinSize(.zero, fitting: CGSize(width: 800, height: 600)).width > 0, "empty image")
 print("OK")

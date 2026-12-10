@@ -58,6 +58,8 @@ struct CapturePreview: View {
             HStack {
                 Button("Kopieren") { store.copy(url: url); PreviewPanel.close() }
                 Button("Bearbeiten") { PreviewPanel.close(); store.requestEdit(url) }
+                Button("Anheften") { store.pin(url: url); PreviewPanel.close() }
+                    .help("Als schwebendes Fenster immer im Vordergrund zeigen")
                 Button("Löschen", role: .destructive) { store.trash(url: url); PreviewPanel.close() }
             }
             .controlSize(.small)

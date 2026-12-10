@@ -751,7 +751,7 @@ struct EditorView: View {
                         let t = g == tool.group ? tool : lastInGroup[g] ?? g.tools[0] // the segment shows the tool it selects
                         // explicit label: in a segmented picker VoiceOver otherwise reads the symbol's name ("Halb voller Wassertropfen")
                         Image(systemName: t.icon).accessibilityLabel(t.rawValue)
-                            .help((g.tools.count > 1 ? "\(g.rawValue): \(t.rawValue)" : t.rawValue) + " (\(t.key.uppercased()))").tag(g)
+                            .help(toolHelp(g, t)).tag(g)
                     }
                 }
                 .pickerStyle(.segmented)
@@ -787,7 +787,9 @@ struct EditorView: View {
                 } label: { Label("Bild", systemImage: "rotate.right") }
                 .help("Drehen, Spiegeln, Größe ändern, Rahmen")
             }
-            ToolbarItem {
+            ToolbarItemGroup {
+                Button(action: pin) { Label("Anheften", systemImage: "pin") }
+                    .help("Bild mit Markierungen als schwebendes Fenster immer im Vordergrund zeigen")
                 Button(action: copyText) {
                     Label("Text kopieren", systemImage: "text.viewfinder")
                 }
@@ -980,6 +982,19 @@ struct EditorView: View {
         guard let flat = render() else { return }
         selected = nil
         commit(transformed(flat, op), [], op.name)
+    }
+
+    // own function: inline in the toolbar it is too much for the type checker
+    private func toolHelp(_ g: ToolGroup, _ t: Tool) -> String {
+        (g.tools.count > 1 ? "\(g.rawValue): \(t.rawValue)" : t.rawValue) + " (\(t.key.uppercased()))"
+    }
+
+    /// Pins the picture as it looks now, marks included, at the screen's point size.
+    private func pin() {
+        finishText()
+        guard let img = render() else { return }
+        let scale = NSScreen.main?.backingScaleFactor ?? 2
+        Pins.shared.pin(NSImage(cgImage: img, size: NSSize(width: CGFloat(img.width) / scale, height: CGFloat(img.height) / scale)))
     }
 
     private func copyText() {

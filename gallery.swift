@@ -188,6 +188,7 @@ struct ContentView: View {
         if n == 1 {
             Button("Bearbeiten") { edit(shot.url) }
             Button("In Vorschau öffnen") { store.openInPreview(shot) }
+            Button("Anheften") { store.pin(url: shot.url) }
             Button("Text kopieren (OCR)") { store.copyText(shot) }
             Button("Umbenennen …") { startRename(shot) }
             Divider()

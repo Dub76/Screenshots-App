@@ -317,6 +317,11 @@ func isScreenCapture(_ url: URL) -> Bool {
         NSApp.activate()
     }
 
+    /// Pins the file as a floating picture (pin.swift); NSImage reads its size in points from the file's resolution.
+    func pin(url: URL) {
+        if let img = NSImage(contentsOf: url) { Pins.shared.pin(img) }
+    }
+
     func copy(url: URL) {
         guard let img = NSImage(contentsOf: url) else { return }
         NSPasteboard.general.clearContents()
