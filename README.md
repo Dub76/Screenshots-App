@@ -64,7 +64,9 @@ cd Screenshots-App
 open /Applications/Screenshots.app
 ```
 
-`build.sh` baut die App nach `/Applications/Screenshots.app` (Programme; ältere Builds in `~/Applications` entfernt es) und signiert sie mit dem ersten „Apple Development“-Zertifikat im Schlüsselbund. Ohne Zertifikat wird ad hoc signiert; dann fragt macOS nach jedem Build erneut nach der Freigabe „Bildschirmaufnahme“.
+`build.sh` baut die App nach `/Applications/Screenshots.app` (Programme; ältere Builds in `~/Applications` entfernt es). Die Version kommt aus dem neuesten Tag (`v1.2.0` → 1.2.0), die Build-Nummer ist die Anzahl der Commits.
+
+Signiert wird mit dem eigenen Zertifikat „Screenshots Signing“, sonst mit dem ersten „Apple Development“-Zertifikat im Schlüsselbund, sonst ad hoc. Ad hoc fragt macOS nach jedem Build erneut nach der Freigabe „Bildschirmaufnahme“. Das eigene Zertifikat legt `tools/make_signing_cert.sh` einmalig an: selbst signiert, 10 Jahre gültig, mit Sicherung (`.p12`) unter `~/Documents/Screenshots-Signing` und deren Passwort im Schlüsselbund. Die Sicherung gehört zusätzlich in einen Passwort-Manager. Ohne dieses Zertifikat müssen alle Nutzer die Freigaben nach dem nächsten Update neu erteilen.
 
 > [!NOTE]
 > Releases enthalten nur den Quellcode, keine fertige App. Aus einem Klon gebaut, hält sich die App über den Update-Check selbst aktuell.
