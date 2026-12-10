@@ -32,6 +32,19 @@ func changeList(_ changes: [String], limit: Int = 12) -> String {
     return lines.joined(separator: "\n")
 }
 
+/// Bundle identifier of builds before 2026-12: its settings move once to the new identifier.
+let legacyBundleID = "local.screenshots"
+
+/// Copies the settings of an earlier bundle identifier into `domain`, but only while `domain` has none of its own,
+/// so it runs once and never overwrites newer settings. True if it copied.
+@discardableResult
+func adoptDefaults(from old: String, into domain: String, _ d: UserDefaults = .standard) -> Bool {
+    guard old != domain, let settings = d.persistentDomain(forName: old), !settings.isEmpty,
+          d.persistentDomain(forName: domain)?.isEmpty ?? true else { return false }
+    d.setPersistentDomain(settings, forName: domain)
+    return true
+}
+
 /// Checks GitHub for newer commits on `main` than the one this app was built from, and installs them
 /// by pulling and rebuilding the local repository. build.sh writes the commit, repository and folder into Info.plist.
 /// A new update is announced once in a notification; clicking it asks to install.

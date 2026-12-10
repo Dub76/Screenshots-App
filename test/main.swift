@@ -340,6 +340,19 @@ let changesJSON = #"""
 assert(newChanges(compareJSON: Data(changesJSON.utf8)) == ["feat: Update-Mitteilung", "docs: README neu"],
        "newest first, merge commit as its PR title, repeated line once")
 assert(newChanges(compareJSON: Data(#"{"message":"Not Found"}"#.utf8)).isEmpty, "unreadable answer")
+
+// Settings move once from the old bundle identifier, never over existing ones.
+let oldID = "test.screenshots.old.\(UUID().uuidString)", newID = "test.screenshots.new.\(UUID().uuidString)"
+let ud = UserDefaults.standard
+assert(!adoptDefaults(from: oldID, into: newID), "nothing to adopt")
+ud.setPersistentDomain(["hotkeyLabel": "⌘⇧2", "cleanupDays": 30], forName: oldID)
+assert(adoptDefaults(from: oldID, into: newID), "adopts old settings")
+assert(ud.persistentDomain(forName: newID)?["hotkeyLabel"] as? String == "⌘⇧2", "copied value")
+ud.setPersistentDomain(["hotkeyLabel": "⌥⇧4"], forName: newID)
+assert(!adoptDefaults(from: oldID, into: newID), "keeps newer settings")
+assert(ud.persistentDomain(forName: newID)?["hotkeyLabel"] as? String == "⌥⇧4", "not overwritten")
+assert(!adoptDefaults(from: oldID, into: oldID), "same identifier")
+ud.removePersistentDomain(forName: oldID); ud.removePersistentDomain(forName: newID)
 assert(changeList(["a", "b", "c"], limit: 2) == "• a\n• b\n… und 1 weitere", "list capped at the limit")
 
 // Arrow keys in the gallery: sections of 5 and 2 cells, 3 columns

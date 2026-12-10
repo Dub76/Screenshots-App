@@ -8,7 +8,7 @@ Native macOS-App (SwiftUI/AppKit) zum Aufnehmen, Verwalten und Bearbeiten von Sc
 
 ## Befehle
 
-- Bauen und installieren: `./build.sh` (baut nach `/Applications/Screenshots.app`, signiert mit dem ersten "Apple Development"-Zertifikat)
+- Bauen und installieren: `./build.sh` (baut nach `/Applications/Screenshots.app`, signiert mit dem eigenen Zertifikat "Screenshots Signing" aus `tools/make_signing_cert.sh`, sonst "Apple Development", sonst ad hoc)
 - Starten: `open /Applications/Screenshots.app`
 - Tests (müssen `OK` ausgeben):
   `swiftc -swift-version 5 test/main.swift editor.swift gallery_model.swift stitch.swift update.swift -o /tmp/screenshots-test && /tmp/screenshots-test`
@@ -38,6 +38,7 @@ Native macOS-App (SwiftUI/AppKit) zum Aufnehmen, Verwalten und Bearbeiten von Sc
 - Neue `.swift`-Dateien in `build.sh`, in den Test-Befehl (`README.md`, hier) und in `.github/workflows/ci.yml` eintragen (Quellen stehen in allen drei Stellen).
 - Zielplattform: macOS 14 oder neuer, Swift 5 Sprachmodus.
 - Die App aktualisiert sich selbst per `git pull --ff-only` und `./build.sh` im Quellordner (`update.swift`). Den Installationspfad in `build.sh` nicht ändern, ohne `README.md` mitzuziehen.
+- Bundle-ID ist `io.github.dub76.screenshots` (bis 2026-12 `local.screenshots`; `adoptDefaults` übernimmt deren Einstellungen einmal). Nicht mehr ändern: Freigaben und Einstellungen hängen daran.
 - Vor einem Neubau die laufende App beenden. Bildschirmaufnahme-Freigabe bleibt nur bei stabiler Signatur erhalten.
 - Icon: Quelle ist `Icon/AppIcon.icon`, `tools/make_icon.sh` erzeugt `Resources/`. `build.sh` ruft es nur auf, wenn sich das Icon geändert hat.
 - UI-Texte und README sind deutsch.

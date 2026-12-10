@@ -1152,6 +1152,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @StateObject private var updater = Updater()
 
     init() {
+        // Builds up to 2026-12 were "local.screenshots": take over their settings (folder, shortcut, choices) once.
+        if let id = Bundle.main.bundleIdentifier { adoptDefaults(from: legacyBundleID, into: id) }
         // Versions before the first-run sheet changed the system settings silently (flag systemShotsToFiles):
         // those users were set up already and are not asked again.
         UserDefaults.standard.register(defaults: ["firstRunAsked": UserDefaults.standard.bool(forKey: "systemShotsToFiles")])
