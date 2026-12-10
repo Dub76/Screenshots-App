@@ -11,6 +11,7 @@ Native macOS-App (SwiftUI/AppKit) zum Aufnehmen, Verwalten und Bearbeiten von Sc
 - Bauen und installieren: `./build.sh` (baut nach `/Applications/Screenshots.app`, signiert mit dem eigenen Zertifikat "Screenshots Signing" aus `tools/make_signing_cert.sh`, sonst "Apple Development", sonst ad hoc)
 - Starten: `open /Applications/Screenshots.app`
 - DMG-Build mit Sparkle-Updates: `SPARKLE=1 APP=/tmp/Screenshots.app ./build.sh` (lädt Sparkle per `tools/fetch_sparkle.sh` nach `vendor/`, kompiliert mit `-D SPARKLE`, schreibt `SUFeedURL`/`SUPublicEDKey` statt `GitCommit`/`SourceFolder`)
+- Release bauen (auf dem Mac, sauberer Stand mit Tag `vX.Y.Z`): `./release.sh` → `dist/<Version>/` mit Universal-DMG, `.sha256`, `appcast.xml`. Veröffentlichen (Tag pushen, GitHub-Release) nur mit Markus' Freigabe.
 - Tests (müssen `OK` ausgeben):
   `swiftc -swift-version 5 test/main.swift editor.swift gallery_model.swift stitch.swift update.swift -o /tmp/screenshots-test && /tmp/screenshots-test`
 - Test-Hooks der laufenden App (Startargumente, ausgewertet in `Store.init` in `main.swift`):

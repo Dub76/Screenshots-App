@@ -16,7 +16,18 @@ if [[ -n "$SPARKLE" ]]; then
   tools/fetch_sparkle.sh
   flags=(-D SPARKLE -F vendor/Sparkle -framework Sparkle -Xlinker -rpath -Xlinker @executable_path/../Frameworks)
 fi
-swiftc -O -swift-version 5 -parse-as-library "${flags[@]}" main.swift editor.swift gallery_model.swift stitch.swift scroll_capture.swift update.swift -o "$APP/Contents/MacOS/Screenshots"
+sources=(main.swift editor.swift gallery_model.swift stitch.swift scroll_capture.swift update.swift)
+if [[ -n "$SPARKLE" ]]; then
+  # The DMG is for any Mac: Apple silicon and Intel in one binary (Sparkle.framework is universal already).
+  bin=$(mktemp -d)
+  for arch in arm64 x86_64; do
+    swiftc -O -swift-version 5 -parse-as-library -target $arch-apple-macos14.0 "${flags[@]}" $sources -o "$bin/$arch"
+  done
+  lipo -create "$bin/arm64" "$bin/x86_64" -output "$APP/Contents/MacOS/Screenshots"
+  rm -rf "$bin"
+else
+  swiftc -O -swift-version 5 -parse-as-library $sources -o "$APP/Contents/MacOS/Screenshots"
+fi
 cat > "$APP/Contents/Info.plist" <<'EOF'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
