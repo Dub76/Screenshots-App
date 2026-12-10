@@ -24,6 +24,7 @@ Eine native macOS-App mit SwiftUI und AppKit, ohne Xcode-Projekt und ohne Abhän
 
 ### 📸 Aufnehmen
 - Bereich, Fenster, ganzer Bildschirm, mit Selbstauslöser (3, 5 oder 10 s)
+- **Letzten Bereich erneut aufnehmen** (⇧⌘1): derselbe Ausschnitt wie bei der letzten Bereichsaufnahme, auch nach ⌘⇧4
 - **Scroll-Screenshot:** lange Seiten als ein Bild, automatisch oder selbst scrollend
 - Globales, einstellbares Tastenkürzel (Standard ⌥⇧4) und Menü in der Menüleiste
 - **Vorschau** nach jeder Aufnahme, auch für ⌘⇧3/4/5: kopieren, bearbeiten, löschen oder herausziehen; wahlweise öffnet sich gleich der Editor
@@ -41,6 +42,7 @@ Eine native macOS-App mit SwiftUI und AppKit, ohne Xcode-Projekt und ohne Abhän
 - Pfeil, Linie, Rechteck, Ellipse, Stift, Textmarker, Text, Nummer, Lupe, Blur, Verpixeln, Schwärzen, Spotlight, Zuschneiden
 - Spotlight dunkelt alles außerhalb des Rahmens ab; die Pipette kopiert die Farbe unter dem Zeiger als Hex-Wert und übernimmt sie als Zeichenfarbe
 - Markierungen bleiben bearbeitbar; Text wird direkt im Bild getippt
+- Menü **Bild:** drehen, spiegeln, verkleinern (75, 50, 25 %) und **Rahmen** mit Farbverlauf, runden Ecken und Schatten, fertig zum Teilen
 - Blur, Verpixeln und Schwärzen gehen in die Pixel: Verdecktes ist danach wirklich weg
 - Rückgängig und Wiederholen, Rückfrage vor dem Verwerfen ungesicherter Änderungen
 
@@ -96,7 +98,7 @@ In `dist/<Version>/` liegen das Universal-DMG (Apple Silicon und Intel, mit Verk
 | ⌘2 | Fenster | <kbd>P</kbd> / <kbd>H</kbd> | Stift / Textmarker |
 | ⌘3 | Bildschirm | <kbd>T</kbd> / <kbd>N</kbd> | Text / Nummer |
 | ⌘4 | Scroll-Screenshot | <kbd>L</kbd> / <kbd>I</kbd> | Lupe / Pipette |
-| | | <kbd>S</kbd> / <kbd>B</kbd> / <kbd>X</kbd> / <kbd>F</kbd> | Schwärzen / Blur / Verpixeln / Spotlight |
+| ⇧⌘1 | Letzten Bereich erneut | <kbd>S</kbd> / <kbd>B</kbd> / <kbd>X</kbd> / <kbd>F</kbd> | Schwärzen / Blur / Verpixeln / Spotlight |
 | | | <kbd>C</kbd> | Zuschneiden |
 
 In der Galerie: Pfeiltasten wählen, ⇧ + Pfeil erweitert die Auswahl, ⏎ öffnet den Editor. Im Editor: ⌘Z / ⇧⌘Z, ⌘S sichert eine Kopie, Esc schließt.

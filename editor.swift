@@ -566,6 +566,84 @@ func obscured(_ img: CGImage, _ r: CGRect, _ tool: Tool) -> CGImage {
     return CIContext().createCGImage(out, from: ci.extent) ?? img
 }
 
+/// Background for `ImageOp.frame`: a diagonal gradient (two equal colours = plain).
+enum Backdrop: String, CaseIterable, Identifiable {
+    case blue = "Blau", violet = "Violett", sunset = "Abendrot", green = "Grün", gray = "Grau", white = "Weiß"
+    var id: Self { self }
+    /// Top-left and bottom-right colour, sRGB.
+    var colors: (CGColor, CGColor) {
+        func c(_ r: Int, _ g: Int, _ b: Int) -> CGColor { CGColor(srgbRed: CGFloat(r) / 255, green: CGFloat(g) / 255, blue: CGFloat(b) / 255, alpha: 1) }
+        switch self {
+        case .blue: return (c(86, 204, 242), c(47, 128, 237))
+        case .violet: return (c(168, 85, 247), c(99, 102, 241))
+        case .sunset: return (c(251, 146, 60), c(236, 72, 153))
+        case .green: return (c(52, 211, 153), c(16, 150, 120))
+        case .gray: return (c(229, 231, 235), c(156, 163, 175))
+        case .white: return (c(255, 255, 255), c(255, 255, 255))
+        }
+    }
+}
+
+/// Changes to the whole picture. They apply to the rendered image, so marks are baked in (like cropping).
+enum ImageOp: Equatable {
+    case rotateLeft, rotateRight, flipHorizontal, flipVertical, scale(CGFloat), frame(Backdrop)
+    /// Shown in the undo menu and the editor's menu.
+    var name: String {
+        switch self {
+        case .rotateLeft: "Nach links drehen"
+        case .rotateRight: "Nach rechts drehen"
+        case .flipHorizontal: "Horizontal spiegeln"
+        case .flipVertical: "Vertikal spiegeln"
+        case .scale(let s): "Größe \(Int((s * 100).rounded())) %"
+        case .frame(let b): "Rahmen \(b.rawValue)"
+        }
+    }
+}
+
+/// The image rotated, mirrored, resized or framed. Frame: margin of 6 % of the longer side (at least 24 px)
+/// with the backdrop gradient, rounded corners and a soft shadow. A window screenshot's own transparent
+/// shadow stays: the corners are cut only where it is transparent anyway, and the new shadow follows its alpha.
+func transformed(_ img: CGImage, _ op: ImageOp) -> CGImage {
+    let w = img.width, h = img.height, W = CGFloat(w), H = CGFloat(h)
+    func context(_ cw: Int, _ ch: Int) -> CGContext? {
+        CGContext(data: nil, width: cw, height: ch, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+    }
+    // CGContext is bottom-left; x' = a x + c y + tx, y' = b x + d y + ty (exact matrices, no rounding from rotate(by:))
+    let size: (Int, Int), t: CGAffineTransform
+    switch op {
+    case .rotateRight: size = (h, w); t = CGAffineTransform(a: 0, b: -1, c: 1, d: 0, tx: 0, ty: W)
+    case .rotateLeft: size = (h, w); t = CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: H, ty: 0)
+    case .flipHorizontal: size = (w, h); t = CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: W, ty: 0)
+    case .flipVertical: size = (w, h); t = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: H)
+    case .scale(let s):
+        let sw = max(1, Int((W * s).rounded())), sh = max(1, Int((H * s).rounded()))
+        guard let ctx = context(sw, sh) else { return img }
+        ctx.interpolationQuality = .high
+        ctx.draw(img, in: CGRect(x: 0, y: 0, width: sw, height: sh))
+        return ctx.makeImage() ?? img
+    case .frame(let b):
+        let pad = max(24, Int((CGFloat(max(w, h)) * 0.06).rounded())), P = CGFloat(pad)
+        let radius = max(6, min(W, H) / 60)
+        guard let round = context(w, h), let ctx = context(w + 2 * pad, h + 2 * pad) else { return img }
+        round.addPath(CGPath(roundedRect: CGRect(x: 0, y: 0, width: W, height: H), cornerWidth: radius, cornerHeight: radius, transform: nil))
+        round.clip()
+        round.draw(img, in: CGRect(x: 0, y: 0, width: W, height: H))
+        guard let rounded = round.makeImage(),
+              let g = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB)!, colors: [b.colors.0, b.colors.1] as CFArray, locations: [0, 1])
+        else { return img }
+        let full = CGFloat(ctx.height)
+        ctx.drawLinearGradient(g, start: CGPoint(x: 0, y: full), end: CGPoint(x: CGFloat(ctx.width), y: 0), options: [])
+        ctx.setShadow(offset: CGSize(width: 0, height: -P / 8), blur: P / 2, color: CGColor(gray: 0, alpha: 0.35))
+        ctx.draw(rounded, in: CGRect(x: P, y: P, width: W, height: H))
+        return ctx.makeImage() ?? img
+    }
+    guard let ctx = context(size.0, size.1) else { return img }
+    ctx.concatenate(t)
+    ctx.draw(img, in: CGRect(x: 0, y: 0, width: W, height: H))
+    return ctx.makeImage() ?? img
+}
+
 /// What the menu bar can do in the open editor (see AppCommands).
 struct EditorActions {
     let tool: Binding<Tool>
@@ -573,6 +651,7 @@ struct EditorActions {
     let undoName, redoName: String? // shown in the Edit menu: "Rückgängig: Pfeil"
     let canDelete: Bool
     let undo, redo, deleteMark, saveCopy, overwrite, copyText: () -> Void
+    let apply: (ImageOp) -> Void
 }
 
 struct EditorKey: FocusedValueKey { typealias Value = EditorActions }
@@ -580,6 +659,24 @@ extension FocusedValues {
     var editor: EditorActions? {
         get { self[EditorKey.self] }
         set { self[EditorKey.self] = newValue }
+    }
+}
+
+/// The editor's picture commands, in its toolbar menu and in the menu bar.
+struct ImageOpButtons: View {
+    let apply: (ImageOp) -> Void
+    var body: some View {
+        Button("Nach links drehen") { apply(.rotateLeft) }
+        Button("Nach rechts drehen") { apply(.rotateRight) }
+        Button("Horizontal spiegeln") { apply(.flipHorizontal) }
+        Button("Vertikal spiegeln") { apply(.flipVertical) }
+        Divider()
+        Menu("Größe ändern") {
+            ForEach([0.75, 0.5, 0.25], id: \.self) { s in Button("\(Int(s * 100)) %") { apply(.scale(s)) } }
+        }
+        Menu("Rahmen hinzufügen") {
+            ForEach(Backdrop.allCases) { b in Button(b.rawValue) { apply(.frame(b)) } }
+        }
     }
 }
 
@@ -639,7 +736,7 @@ struct EditorView: View {
         .focusedSceneValue(\.editor, EditorActions(tool: $tool, canUndo: !history.isEmpty, canRedo: !future.isEmpty,
                                                    undoName: history.last?.2, redoName: future.last?.2,
                                                    canDelete: selected != nil, undo: undo, redo: redo, deleteMark: deleteSelected, saveCopy: saveCopy,
-                                                   overwrite: { save(to: url) }, copyText: copyText))
+                                                   overwrite: { save(to: url) }, copyText: copyText, apply: apply))
         .toolbar {
             ToolbarItem(placement: .navigation) {
                 Button { if dirty { confirmClose = true } else { onClose() } } label: {
@@ -683,6 +780,12 @@ struct EditorView: View {
                 Button(action: deleteSelected) { Label("Markierung löschen", systemImage: "trash") }
                     .keyboardShortcut(textAt == nil ? KeyboardShortcut(.delete, modifiers: []) : nil).disabled(selected == nil)
                     .help("Ausgewählte Markierung löschen (⌫)")
+            }
+            ToolbarItem {
+                Menu {
+                    ImageOpButtons(apply: apply)
+                } label: { Label("Bild", systemImage: "rotate.right") }
+                .help("Drehen, Spiegeln, Größe ändern, Rahmen")
             }
             ToolbarItem {
                 Button(action: copyText) {
@@ -871,11 +974,20 @@ struct EditorView: View {
         version += 1
     }
 
+    /// Rotates, mirrors, resizes or frames the picture as one undo step; the marks go into the pixels.
+    private func apply(_ op: ImageOp) {
+        finishText()
+        guard let flat = render() else { return }
+        selected = nil
+        commit(transformed(flat, op), [], op.name)
+    }
+
     private func copyText() {
         Task {
             guard let img = render() else { return }
-            // the toolbar is only still on top if the image was not cropped
-            let uncropped = loadImage(url).map { $0.width == img.width && $0.height == img.height } ?? false
+            // the toolbar is only still on top if the image was not cropped, rotated or flipped upside down
+            let uncropped = (loadImage(url).map { $0.width == img.width && $0.height == img.height } ?? false)
+                && !history.contains { $0.2 == ImageOp.flipVertical.name }
             await copyRecognizedText(img, windowScale: uncropped ? windowScale(url, imageWidth: img.width) : nil)
         }
     }

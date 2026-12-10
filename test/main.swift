@@ -47,6 +47,30 @@ assert(gray(100, 50) < 60, "line missing: \(gray(100, 50))")
 assert(gray(150, 25) > 245, "spotlight dimmed its own area: \(gray(150, 25))")
 assert(gray(30, 20) < 160 && gray(150, 80) < 160, "spotlight did not dim outside: \(gray(30, 20)), \(gray(150, 80))")
 
+// Rotate, flip, resize, frame. Test image 100x50: red top half, white bottom, a blue pixel block at the top-left.
+let probe = CGContext(data: nil, width: 100, height: 50, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+probe.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)); probe.fill(CGRect(x: 0, y: 0, width: 100, height: 25))
+probe.setFillColor(CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 1)); probe.fill(CGRect(x: 0, y: 25, width: 100, height: 25))
+probe.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 1, alpha: 1)); probe.fill(CGRect(x: 0, y: 45, width: 5, height: 5)) // top-left, CG is bottom-left
+let probeImg = probe.makeImage()!
+func col(_ i: CGImage, _ x: Int, _ y: Int) -> String { pixel(i, x: x, y: y).map(hex) ?? "-" }
+assert(col(probeImg, 2, 2) == "#0000FF" && col(probeImg, 50, 10) == "#FF0000" && col(probeImg, 50, 40) == "#FFFFFF", "probe image")
+let rr = transformed(probeImg, .rotateRight) // clockwise: top-left goes to top-right, red top half becomes the right half
+assert(rr.width == 50 && rr.height == 100 && col(rr, 47, 2) == "#0000FF" && col(rr, 40, 50) == "#FF0000" && col(rr, 10, 50) == "#FFFFFF", "rotate right")
+let rl = transformed(probeImg, .rotateLeft) // counter-clockwise: top-left goes to bottom-left, red becomes the left half
+assert(rl.width == 50 && rl.height == 100 && col(rl, 2, 97) == "#0000FF" && col(rl, 10, 50) == "#FF0000" && col(rl, 40, 50) == "#FFFFFF", "rotate left")
+let fh = transformed(probeImg, .flipHorizontal)
+assert(fh.width == 100 && col(fh, 97, 2) == "#0000FF" && col(fh, 50, 10) == "#FF0000", "flip horizontal")
+let fv = transformed(probeImg, .flipVertical)
+assert(col(fv, 2, 47) == "#0000FF" && col(fv, 50, 40) == "#FF0000" && col(fv, 50, 10) == "#FFFFFF", "flip vertical")
+let half = transformed(probeImg, .scale(0.5))
+assert(half.width == 50 && half.height == 25 && col(half, 25, 5) == "#FF0000", "scale \(half.width)x\(half.height)")
+let framedImg = transformed(probeImg, .frame(.white))
+assert(framedImg.width == 148 && framedImg.height == 98, "frame size \(framedImg.width)x\(framedImg.height)") // margin 24 px minimum
+assert(pixel(framedImg, x: 1, y: 1)!.g >= 240 && col(framedImg, 74, 34) == "#FF0000" && col(framedImg, 74, 64) == "#FFFFFF", "frame content")
+assert(col(framedImg, 24, 24) != "#0000FF" && col(framedImg, 28, 28) == "#0000FF", "frame: rounded corner, image inside")
+assert(Set(Backdrop.allCases.map { ImageOp.frame($0).name }).count == Backdrop.allCases.count, "frame names")
+
 // Clicking selects the top-most mark; empty space selects nothing.
 let marks = [Mark(tool: .rect, points: [CGPoint(x: 10, y: 10), CGPoint(x: 100, y: 60)], color: .red, width: 4),
              Mark(tool: .arrow, points: [CGPoint(x: 50, y: 30), CGPoint(x: 150, y: 90)], color: .red, width: 4)]

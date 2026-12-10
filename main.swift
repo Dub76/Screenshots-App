@@ -235,8 +235,23 @@ func isScreenCapture(_ url: URL) -> Bool {
     /// Files present when the folder was first read; nil until then, so existing files never pop up.
     private var known: Set<URL>?
 
+    /// The area of the last region screenshot (also ⌘⇧4), in global points, top-left origin, as `screencapture -R` takes it.
+    @Published private(set) var lastArea: CGRect? = (UserDefaults.standard.array(forKey: "lastArea") as? [Double])
+        .flatMap { $0.count == 4 ? CGRect(x: $0[0], y: $0[1], width: $0[2], height: $0[3]) : nil }
+
+    /// Captures `lastArea` again, at once (with the self-timer if set).
+    func captureLastArea() {
+        guard let r = lastArea else { return }
+        capture(["-R\(Int(r.minX)),\(Int(r.minY)),\(Int(r.width)),\(Int(r.height))"])
+    }
+
     private func announce(_ url: URL) {
         guard FileManager.default.fileExists(atPath: url.path), isScreenCapture(url) else { return }
+        // a picked region, not a window or a whole screen: remember it for "Letzten Bereich erneut aufnehmen"
+        if captureTag(url, "kMDItemScreenCaptureType") as? String == "selection", let r = selectionRect(url), r.width >= 2, r.height >= 2 {
+            lastArea = r
+            UserDefaults.standard.set([r.minX, r.minY, r.width, r.height].map { Double($0) }, forKey: "lastArea")
+        }
         let d = UserDefaults.standard
         if d.object(forKey: "autoCopy") as? Bool ?? true { copy(url: url) }
         if d.bool(forKey: "editAfterCapture") { requestEdit(url) }
@@ -1003,6 +1018,7 @@ struct MenuContent: View {
         Button("Bereich aufnehmen … (\(store.hotkeyLabel))") { store.capture(["-i"]) }
         Button("Fenster aufnehmen …") { store.capture(["-i", "-w"]) }
         Button("Bildschirm aufnehmen") { store.capture([]) }
+        Button("Letzten Bereich erneut aufnehmen") { store.captureLastArea() }.disabled(store.lastArea == nil)
         Button("Scroll-Screenshot (automatisch) …") { ScrollCapture.start(store: store, auto: true) }
         Button("Scroll-Screenshot (selbst scrollen) …") { ScrollCapture.start(store: store, auto: false) }
         Picker("Selbstauslöser", selection: $store.timer) {
@@ -1059,6 +1075,8 @@ struct AppCommands: Commands {
             Button("Bereich aufnehmen …") { store.capture(["-i"]) }.keyboardShortcut("1")
             Button("Fenster aufnehmen …") { store.capture(["-i", "-w"]) }.keyboardShortcut("2")
             Button("Bildschirm aufnehmen") { store.capture([]) }.keyboardShortcut("3")
+            Button("Letzten Bereich erneut aufnehmen") { store.captureLastArea() }.keyboardShortcut("1", modifiers: [.command, .shift])
+                .disabled(store.lastArea == nil)
             Button("Scroll-Screenshot (automatisch) …") { ScrollCapture.start(store: store, auto: true) }.keyboardShortcut("4")
             Button("Scroll-Screenshot (selbst scrollen) …") { ScrollCapture.start(store: store, auto: false) }
             Divider()
@@ -1129,6 +1147,9 @@ struct AppCommands: Commands {
             .disabled(editor == nil)
             Divider()
             Button("Markierung löschen") { editor?.deleteMark() }.disabled(!(editor?.canDelete ?? false))
+        }
+        CommandMenu("Bild") {
+            ImageOpButtons { editor?.apply($0) }.disabled(editor == nil)
         }
     }
 }
