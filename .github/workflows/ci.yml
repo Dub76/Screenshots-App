@@ -7,7 +7,8 @@ on:
 
 jobs:
   test-and-build:
-    runs-on: macos-latest
+    # shortcut: Intel runner while GitHub is short of arm64 macOS runners (2026-12); back to macos-latest later.
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
 
