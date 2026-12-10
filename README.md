@@ -50,7 +50,7 @@ Eine native macOS-App mit SwiftUI und AppKit, ohne Xcode-Projekt und ohne Abhän
 
 ### ⚙️ Außerdem
 - Start bei der Anmeldung, wählbarer Speicherordner
-- **Update-Check:** einmal täglich gegen die Commits auf `main` bei GitHub; „Update installieren“ im Menü macht `git pull --ff-only` und `./build.sh` im Ordner, aus dem die App gebaut wurde, und startet sie neu (nur wenn das Repo auf `main` steht)
+- **Update-Check:** einmal täglich gegen die Commits auf `main` bei GitHub; ein neues Update meldet eine Mitteilung. „Update installieren“ im Menü (oder ein Klick auf die Mitteilung) zeigt zuerst die Liste der neuen Änderungen und macht nach Bestätigung `git pull --ff-only` und `./build.sh` im Ordner, aus dem die App gebaut wurde, und startet sie neu (nur wenn das Repo auf `main` steht)
 
 ## Installation
 

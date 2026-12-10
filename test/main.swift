@@ -304,6 +304,16 @@ assert(compare(#"{"status":"diverged","ahead_by":2,"behind_by":1}"#) == 2, "main
 assert(compare(#"{"status":"identical","ahead_by":0,"behind_by":0}"#) == 0, "up to date")
 assert(compare(#"{"status":"behind","ahead_by":0,"behind_by":4}"#) == 0, "local build newer than main")
 assert(compare(#"{"message":"Not Found"}"#) == nil, "unreadable answer")
+let changesJSON = #"""
+{"status":"ahead","ahead_by":3,"commits":[
+ {"commit":{"message":"docs: README neu\n\nLängere Beschreibung"}},
+ {"commit":{"message":"Merge pull request #12 from Dub76/docs/readme\n\ndocs: README neu"}},
+ {"commit":{"message":"feat: Update-Mitteilung"}}]}
+"""#
+assert(newChanges(compareJSON: Data(changesJSON.utf8)) == ["feat: Update-Mitteilung", "docs: README neu"],
+       "newest first, merge commit as its PR title, repeated line once")
+assert(newChanges(compareJSON: Data(#"{"message":"Not Found"}"#.utf8)).isEmpty, "unreadable answer")
+assert(changeList(["a", "b", "c"], limit: 2) == "• a\n• b\n… und 1 weitere", "list capped at the limit")
 
 // Arrow keys in the gallery: sections of 5 and 2 cells, 3 columns
 //  0 1 2      section 0

@@ -1,4 +1,5 @@
 import AppKit
+import UserNotifications
 
 /// How many commits `main` on GitHub is ahead of the built commit, from the compare API's answer
 /// (`GET /repos/<owner>/<repo>/compare/<built>...main`). 0 when the build is current or newer, nil if unreadable.
@@ -8,11 +9,37 @@ func commitsBehind(compareJSON data: Data) -> Int? {
     return status == "ahead" || status == "diverged" ? ahead : 0
 }
 
+/// What the new commits on `main` change, newest first, from the same compare answer: each commit's first line.
+/// A pull request's merge commit stands for its title (the message's second line), and repeated lines appear once,
+/// since a pull request's title is often its commit's first line too.
+func newChanges(compareJSON data: Data) -> [String] {
+    guard let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+          let commits = o["commits"] as? [[String: Any]] else { return [] }
+    var seen = Set<String>()
+    return commits.reversed().compactMap { c -> String? in
+        guard let message = (c["commit"] as? [String: Any])?["message"] as? String else { return nil }
+        let lines = message.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        guard var line = lines.first else { return nil }
+        if line.hasPrefix("Merge pull request "), lines.count > 1 { line = lines[1] }
+        return seen.insert(line).inserted ? line : nil
+    }
+}
+
+/// The text of the install question: the changes as a list, at most `limit` lines.
+func changeList(_ changes: [String], limit: Int = 12) -> String {
+    var lines = changes.prefix(limit).map { "• \($0)" }
+    if changes.count > limit { lines.append("… und \(changes.count - limit) weitere") }
+    return lines.joined(separator: "\n")
+}
+
 /// Checks GitHub for newer commits on `main` than the one this app was built from, and installs them
 /// by pulling and rebuilding the local repository. build.sh writes the commit, repository and folder into Info.plist.
-@MainActor final class Updater: ObservableObject {
+/// A new update is announced once in a notification; clicking it asks to install.
+@MainActor final class Updater: NSObject, ObservableObject, UNUserNotificationCenterDelegate {
     /// New commits on `main`; 0 = up to date or not checked yet.
     @Published private(set) var available = 0
+    /// Their first lines, newest first (newChanges).
+    @Published private(set) var changes: [String] = []
     @Published private(set) var installing = false
 
     private let info = Bundle.main.infoDictionary ?? [:]
@@ -22,8 +49,10 @@ func commitsBehind(compareJSON data: Data) -> Int? {
     var enabled: Bool { commit != nil && repo != nil && folder != nil }
     private var timer: Timer?
 
-    init() {
+    override init() {
+        super.init()
         guard enabled else { return }
+        UNUserNotificationCenter.current().delegate = self
         // Runs all day from the menu bar: look at most once a day, silently.
         checkIfDue()
         timer = Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in
@@ -52,12 +81,54 @@ func commitsBehind(compareJSON data: Data) -> Int? {
             }
             UserDefaults.standard.set(Date.now, forKey: "lastUpdateCheck")
             available = n
-            if manual { alert(n > 0 ? "Update verfügbar" : "Screenshots ist aktuell",
-                              n > 0 ? "\(n) neue Änderung(en) auf GitHub." : "Gebaut aus \(commit.prefix(7)), dem neuesten Stand von main.") }
+            changes = n > 0 ? newChanges(compareJSON: data) : []
+            if manual {
+                if n > 0 { confirmInstall() }
+                else { alert("Screenshots ist aktuell", "Gebaut aus \(commit.prefix(7)), dem neuesten Stand von main.") }
+            } else if n > 0 {
+                notifyOnce(commit: commit, count: n)
+            }
         } catch {
             NSLog("Update check failed: \(error)")
             if manual { alert("Update-Prüfung fehlgeschlagen", error.localizedDescription) }
         }
+    }
+
+    /// Shows the new changes and installs them if the user agrees.
+    func confirmInstall() {
+        guard available > 0, !installing else { return }
+        NSApp.activate()
+        let a = NSAlert()
+        a.messageText = available == 1 ? "1 neue Änderung installieren?" : "\(available) neue Änderungen installieren?"
+        a.informativeText = (changes.isEmpty ? "" : changeList(changes) + "\n\n")
+            + "Screenshots wird dabei neu gebaut und danach neu gestartet."
+        a.addButton(withTitle: "Installieren")
+        a.addButton(withTitle: "Später")
+        if a.runModal() == .alertFirstButtonReturn { install() }
+    }
+
+    /// One notification per state of main: again only when more commits arrive or after an update.
+    private func notifyOnce(commit: String, count: Int) {
+        let key = "\(commit) \(count)"
+        guard UserDefaults.standard.string(forKey: "notifiedUpdate") != key else { return }
+        let content = UNMutableNotificationContent()
+        content.title = "Update für Screenshots verfügbar"
+        content.body = count == 1 ? (changes.first ?? "1 neue Änderung")
+            : "\(count) neue Änderungen" + (changes.first.map { ", zuletzt: \($0)" } ?? "")
+        let center = UNUserNotificationCenter.current()
+        Task {
+            guard (try? await center.requestAuthorization(options: [.alert])) == true else { return }
+            try? await center.add(UNNotificationRequest(identifier: "update", content: content, trigger: nil))
+            UserDefaults.standard.set(key, forKey: "notifiedUpdate")
+        }
+    }
+
+    // Show the banner also while the app is in front, and ask to install when it is clicked.
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async
+        -> UNNotificationPresentationOptions { [.banner, .list] }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        await confirmInstall()
     }
 
     /// `git pull --ff-only` and `./build.sh` in the local clone, then restarts the new build.
