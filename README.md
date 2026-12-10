@@ -53,41 +53,44 @@ Eine native macOS-App mit SwiftUI und AppKit, ohne Xcode-Projekt und ohne Abhän
 
 ### ⚙️ Außerdem
 - Start bei der Anmeldung, wählbarer Speicherordner
-- **Update-Check:** einmal täglich gegen die Commits auf `main` bei GitHub; ein neues Update meldet eine Mitteilung. „Update installieren“ im Menü (oder ein Klick auf die Mitteilung) zeigt zuerst die Liste der neuen Änderungen und macht nach Bestätigung `git pull --ff-only` und `./build.sh` im Ordner, aus dem die App gebaut wurde, und startet sie neu (nur wenn das Repo auf `main` steht)
+- **Updates:** einmal täglich, mit Änderungsliste vor dem Installieren (DMG über Sparkle, selbst gebaut aus dem Klon)
 
 ## Installation
 
-Voraussetzungen: macOS 14 oder neuer und Xcode (für `swiftc` und, falls sich das Icon ändert, `actool`).
+Voraussetzung: macOS 14 oder neuer, Apple Silicon oder Intel.
 
-```bash
-git clone https://github.com/Dub76/Screenshots-App.git
-cd Screenshots-App
-./build.sh
-open /Applications/Screenshots.app
-```
+1. Auf der [Release-Seite](https://github.com/Dub76/Screenshots-App/releases/latest) `Screenshots-<Version>.dmg` laden.
+2. Das DMG öffnen und **Screenshots** auf **Programme** ziehen.
+3. Screenshots aus „Programme“ öffnen.
 
-`build.sh` baut die App nach `/Applications/Screenshots.app` (Programme; ältere Builds in `~/Applications` entfernt es). Die Version kommt aus dem neuesten Tag (`v1.2.0` → 1.2.0), die Build-Nummer ist die Anzahl der Commits.
+### Erster Start: „Dennoch öffnen“
 
-Signiert wird mit dem eigenen Zertifikat „Screenshots Signing“, sonst mit dem ersten „Apple Development“-Zertifikat im Schlüsselbund, sonst ad hoc. Ad hoc fragt macOS nach jedem Build erneut nach der Freigabe „Bildschirmaufnahme“. Das eigene Zertifikat legt `tools/make_signing_cert.sh` einmalig an: selbst signiert, 10 Jahre gültig, mit Sicherung (`.p12`) unter `~/Documents/Screenshots-Signing` und deren Passwort im Schlüsselbund. Die Sicherung gehört zusätzlich in einen Passwort-Manager. Ohne dieses Zertifikat müssen alle Nutzer die Freigaben nach dem nächsten Update neu erteilen.
+Die App ist mit einem eigenen Zertifikat signiert, aber nicht von Apple notarisiert (das bräuchte ein kostenpflichtiges Entwicklerkonto). macOS blockiert sie deshalb beim ersten Öffnen mit dem Hinweis, dass die App nicht geprüft werden kann. Ein Rechtsklick auf „Öffnen“ hilft seit macOS 15 nicht mehr. So geht es:
 
-`SPARKLE=1 APP=<Pfad> ./build.sh` baut die App für ein DMG: Sie aktualisiert sich dann nicht aus dem Klon, sondern über [Sparkle](https://sparkle-project.org) und den Appcast der GitHub-Releases (`releases/latest/download/appcast.xml`). Sparkle lädt `tools/fetch_sparkle.sh` in einer festen Version nach `vendor/` (nicht im Repo) und prüft die Prüfsumme. Updates signiert ein EdDSA-Schlüssel; der private liegt im Schlüsselbund (Konto `screenshots-app`), eine Sicherung gehört wie das Zertifikat in den Passwort-Manager. Der normale Build und die Tests brauchen Sparkle nicht.
+1. Den Hinweis mit **Fertig** schließen.
+2. **Systemeinstellungen** → **Datenschutz & Sicherheit** öffnen und ganz nach unten zum Bereich **Sicherheit** scrollen.
+3. Bei „Screenshots wurde blockiert …“ auf **Dennoch öffnen** klicken. Der Knopf erscheint nur etwa eine Stunde nach dem Startversuch; sonst die App noch einmal öffnen.
+4. Mit dem Anmeldepasswort bestätigen; fragt macOS danach noch einmal, **Öffnen** bzw. **Dennoch öffnen** wählen.
 
-### Release veröffentlichen
+Danach startet die App wie jede andere. Das ist nur beim ersten Start nötig; Updates installiert die App selbst.
 
-`release.sh` baut auf dem Mac ein Release aus einem sauberen Stand mit Versions-Tag. Es verlangt das Zertifikat „Screenshots Signing“, damit Nutzer ihre Freigaben über Updates behalten.
+> [!TIP]
+> Wer prüfen will, dass das DMG unverändert ist: die `.sha256` aus dem Release daneben legen und im Terminal `shasum -a 256 -c Screenshots-<Version>.dmg.sha256` ausführen. Erwartet wird `OK`.
 
-```bash
-git switch main && git pull
-git tag v1.1.0
-./release.sh            # baut nach dist/1.1.0/
-git push origin v1.1.0
-gh release create v1.1.0 dist/1.1.0/Screenshots-1.1.0.dmg dist/1.1.0/Screenshots-1.1.0.dmg.sha256 dist/1.1.0/appcast.xml --title "Screenshots 1.1.0" --notes-file dist/1.1.0/Screenshots-1.1.0.html
-```
+### Berechtigungen geben
 
-In `dist/<Version>/` liegen das Universal-DMG (Apple Silicon und Intel, mit Verknüpfung „Programme“), seine `.sha256`, der Änderungstext (Commit-Titel seit dem letzten Tag) und `appcast.xml`. Den Appcast signiert `generate_appcast` mit dem EdDSA-Schlüssel aus dem Schlüsselbund. Weil die App `releases/latest/download/appcast.xml` abfragt, sieht sie ein Update, sobald das Release als „Latest“ markiert ist; eine Vorabversion (Pre-release) bleibt für Nutzer unsichtbar.
+- **Bildschirmaufnahme:** Bei der ersten Aufnahme fragt macOS. Freigeben unter Systemeinstellungen → Datenschutz & Sicherheit → Bildschirmaufnahme (ab macOS 15: „Bildschirm- & Systemaudioaufnahme“), dann Screenshots neu starten.
+- **Bedienungshilfen:** nur für den automatisch scrollenden Scroll-Screenshot, gleicher Ort unter „Bedienungshilfen“.
 
-> [!NOTE]
-> Releases enthalten nur den Quellcode, keine fertige App. Aus einem Klon gebaut, hält sich die App über den Update-Check selbst aktuell.
+Was die App beim ersten Start sonst fragt, steht unter [Datenschutz und Berechtigungen](#datenschutz-und-berechtigungen).
+
+### Updates
+
+Die App sucht einmal täglich nach einer neuen Version und fragt vor dem Installieren; von Hand über **Nach Updates suchen** im Menü in der Menüleiste. Die Freigaben bleiben bei Updates erhalten.
+
+### Deinstallieren
+
+Screenshots aus „Programme“ in den Papierkorb legen. Einstellungen liegen in `~/Library/Preferences/io.github.dub76.screenshots.plist`, der Text-Cache in `~/Library/Caches/local.screenshots`. Die Freigaben unter Datenschutz & Sicherheit lassen sich dort mit „−“ entfernen. Die macOS-Screenshot-Einstellungen stellt die Bildschirmfoto-App (⌘⇧5) → Optionen zurück.
 
 ## Tastenkürzel
 
@@ -105,7 +108,7 @@ In der Galerie: Pfeiltasten wählen, ⇧ + Pfeil erweitert die Auswahl, ⏎ öff
 
 ## Datenschutz und Berechtigungen
 
-Bilder und erkannter Text bleiben auf dem Mac. Die App verbindet sich nur für den Update-Check mit GitHub.
+Bilder und erkannter Text bleiben auf dem Mac. Die App verbindet sich nur für die Update-Prüfung mit GitHub.
 
 | Berechtigung | Wofür |
 |---|---|
@@ -118,6 +121,41 @@ Beim ersten Start fragt die App, ob sie zwei Dinge außerhalb der App ändern da
 - beim Anmelden starten. Abschaltbar im Menü in der Menüleiste.
 
 ## Entwicklung
+
+### Aus dem Quellcode bauen
+
+Voraussetzungen: macOS 14 oder neuer und Xcode bzw. die Command Line Tools (für `swiftc` und, falls sich das Icon ändert, `actool`).
+
+```bash
+git clone https://github.com/Dub76/Screenshots-App.git
+cd Screenshots-App
+./build.sh
+open /Applications/Screenshots.app
+```
+
+`build.sh` baut die App nach `/Applications/Screenshots.app` (Programme; ältere Builds in `~/Applications` entfernt es). Die Version kommt aus dem neuesten Tag (`v1.2.0` → 1.2.0), die Build-Nummer ist die Anzahl der Commits.
+
+Signiert wird mit dem eigenen Zertifikat „Screenshots Signing“, sonst mit dem ersten „Apple Development“-Zertifikat im Schlüsselbund, sonst ad hoc. Ad hoc fragt macOS nach jedem Build erneut nach der Freigabe „Bildschirmaufnahme“. Das eigene Zertifikat legt `tools/make_signing_cert.sh` einmalig an: selbst signiert, 10 Jahre gültig, mit Sicherung (`.p12`) unter `~/Documents/Screenshots-Signing` und deren Passwort im Schlüsselbund. Die Sicherung gehört zusätzlich in einen Passwort-Manager. Ohne dieses Zertifikat müssen alle Nutzer die Freigaben nach dem nächsten Update neu erteilen.
+
+`SPARKLE=1 APP=<Pfad> ./build.sh` baut die App für ein DMG: Sie aktualisiert sich dann nicht aus dem Klon, sondern über [Sparkle](https://sparkle-project.org) und den Appcast der GitHub-Releases (`releases/latest/download/appcast.xml`). Sparkle lädt `tools/fetch_sparkle.sh` in einer festen Version nach `vendor/` (nicht im Repo) und prüft die Prüfsumme. Updates signiert ein EdDSA-Schlüssel; der private liegt im Schlüsselbund (Konto `screenshots-app`), eine Sicherung gehört wie das Zertifikat in den Passwort-Manager. Der normale Build und die Tests brauchen Sparkle nicht.
+
+Aus einem Klon gebaut, aktualisiert sich die App nicht über Sparkle, sondern aus dem Klon: Der Update-Check vergleicht einmal täglich mit den Commits auf `main` und macht nach Bestätigung `git pull --ff-only` und `./build.sh` (nur wenn das Repo auf `main` steht).
+
+### Release veröffentlichen
+
+`release.sh` baut auf dem Mac ein Release aus einem sauberen Stand mit Versions-Tag. Es verlangt das Zertifikat „Screenshots Signing“, damit Nutzer ihre Freigaben über Updates behalten.
+
+```bash
+git switch main && git pull
+git tag v1.1.0
+./release.sh            # baut nach dist/1.1.0/
+git push origin v1.1.0
+gh release create v1.1.0 dist/1.1.0/Screenshots-1.1.0.dmg dist/1.1.0/Screenshots-1.1.0.dmg.sha256 dist/1.1.0/appcast.xml --title "Screenshots 1.1.0" --notes-file dist/1.1.0/Screenshots-1.1.0.html
+```
+
+In `dist/<Version>/` liegen das Universal-DMG (Apple Silicon und Intel, mit Verknüpfung „Programme“), seine `.sha256`, der Änderungstext (Commit-Titel seit dem letzten Tag) und `appcast.xml`. Den Appcast signiert `generate_appcast` mit dem EdDSA-Schlüssel aus dem Schlüsselbund. Weil die App `releases/latest/download/appcast.xml` abfragt, sieht sie ein Update, sobald das Release als „Latest“ markiert ist; eine Vorabversion (Pre-release) bleibt für Nutzer unsichtbar.
+
+### Tests
 
 ```bash
 swiftc -swift-version 5 test/main.swift editor.swift gallery_model.swift stitch.swift update.swift -o /tmp/screenshots-test && /tmp/screenshots-test
