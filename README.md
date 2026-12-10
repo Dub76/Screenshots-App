@@ -143,17 +143,33 @@ Aus einem Klon gebaut, aktualisiert sich die App nicht über Sparkle, sondern au
 
 ### Release veröffentlichen
 
-`release.sh` baut auf dem Mac ein Release aus einem sauberen Stand mit Versions-Tag. Es verlangt das Zertifikat „Screenshots Signing“, damit Nutzer ihre Freigaben über Updates behalten.
+Ein Versions-Tag baut das Release auf GitHub Actions (`.github/workflows/release.yml`): Es ruft `release.sh` auf einem macOS-Runner auf und lädt DMG, `.sha256` und `appcast.xml` als **Entwurf** hoch. Erst „Publish release“ auf der Release-Seite macht es zum „Latest“ und damit zum Update für alle.
 
 ```bash
 git switch main && git pull
+git tag v1.2.0
+git push origin v1.2.0   # startet den Workflow „Release“
+```
+
+Dafür braucht das Repo einmalig drei Secrets (Settings › Secrets and variables › Actions). Auf dem Mac im Klon setzen, so gehen die Schlüssel nur an GitHub:
+
+```bash
+base64 -i ~/Documents/Screenshots-Signing/"Screenshots Signing.p12" | gh secret set SIGNING_P12
+security find-generic-password -s "Screenshots Signing p12" -w | gh secret set SIGNING_P12_PASSWORD
+tools/fetch_sparkle.sh && k=$(mktemp) && vendor/Sparkle/bin/generate_keys --account screenshots-app -x "$k" \
+  && gh secret set SPARKLE_ED_KEY < "$k"; rm -f "$k"
+```
+
+Ohne Actions geht es weiter von Hand: `release.sh` baut auf dem Mac ein Release aus einem sauberen Stand mit Versions-Tag. Es verlangt das Zertifikat „Screenshots Signing“, damit Nutzer ihre Freigaben über Updates behalten. Der Workflow läuft beim Tag trotzdem an und legt einen zweiten Entwurf an, falls das Release noch fehlt; sonst bricht er beim Hochladen ab. Einen überzähligen Entwurf einfach löschen.
+
+```bash
 git tag v1.1.0
 ./release.sh            # baut nach dist/1.1.0/
 git push origin v1.1.0
 gh release create v1.1.0 dist/1.1.0/Screenshots-1.1.0.dmg dist/1.1.0/Screenshots-1.1.0.dmg.sha256 dist/1.1.0/appcast.xml --title "Screenshots 1.1.0" --notes-file dist/1.1.0/Screenshots-1.1.0.html
 ```
 
-In `dist/<Version>/` liegen das Universal-DMG (Apple Silicon und Intel, mit Verknüpfung „Programme“), seine `.sha256`, der Änderungstext (Commit-Titel seit dem letzten Tag) und `appcast.xml`. Den Appcast signiert `generate_appcast` mit dem EdDSA-Schlüssel aus dem Schlüsselbund. Weil die App `releases/latest/download/appcast.xml` abfragt, sieht sie ein Update, sobald das Release als „Latest“ markiert ist; eine Vorabversion (Pre-release) bleibt für Nutzer unsichtbar.
+In `dist/<Version>/` liegen das Universal-DMG (Apple Silicon und Intel, mit Verknüpfung „Programme“), seine `.sha256`, der Änderungstext (Commit-Titel seit dem letzten Tag) und `appcast.xml`. Den Appcast signiert `generate_appcast` mit dem EdDSA-Schlüssel aus dem Schlüsselbund (auf Actions aus dem Secret). Weil die App `releases/latest/download/appcast.xml` abfragt, sieht sie ein Update, sobald das Release als „Latest“ markiert ist; ein Entwurf oder eine Vorabversion (Pre-release) bleibt für Nutzer unsichtbar.
 
 ### Tests
 
