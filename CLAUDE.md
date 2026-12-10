@@ -14,7 +14,7 @@ Native macOS-App (SwiftUI/AppKit) zum Aufnehmen, Verwalten und Bearbeiten von Sc
 - Release bauen (auf dem Mac, sauberer Stand mit Tag `vX.Y.Z`): `./release.sh` → `dist/<Version>/` mit Universal-DMG, `.sha256`, `appcast.xml`. Veröffentlichen (Tag pushen, GitHub-Release) nur mit Markus' Freigabe.
 - Tests (müssen `OK` ausgeben):
   `swiftc -swift-version 5 test/main.swift editor.swift gallery_model.swift stitch.swift update.swift -o /tmp/screenshots-test && /tmp/screenshots-test`
-- Test-Hooks der laufenden App (Startargumente, ausgewertet in `Store.init` in `main.swift`):
+- Test-Hooks der laufenden App (Startargumente, ausgewertet in `Store.init` in `store.swift`):
   - `open -a Screenshots --args -captureOnLaunch YES`: Vollbild-Aufnahme beim Start
   - `open -a Screenshots --args -scrollTestRect 100,100,400,300` (optional `-scrollTestAuto YES`): 2 s Scroll-Aufnahme in diesem Bereich
 
@@ -22,12 +22,16 @@ Native macOS-App (SwiftUI/AppKit) zum Aufnehmen, Verwalten und Bearbeiten von Sc
 
 - `test/main.swift` ist ein Skript aus Top-Level-`assert`s, kein XCTest. Einzelne Tests lassen sich nicht auswählen; zum Eingrenzen vorübergehend Teile auskommentieren.
 - Ohne `-O` bauen, sonst fallen die `assert`s weg. Ein Fehler zeigt sich am Exit-Code (Vision schreibt eigene Meldungen nach stdout).
-- `main.swift` (enthält `@main`) und `scroll_capture.swift` sind nicht im Test-Build. Testbare Logik gehört deshalb als freie Funktion in `editor.swift`, `gallery_model.swift`, `stitch.swift` oder `update.swift`.
+- Die App-Dateien (`main.swift` mit `@main`, `store.swift`, `gallery.swift`, `preview.swift`, `settings.swift`) und `scroll_capture.swift` sind nicht im Test-Build. Testbare Logik gehört deshalb als freie Funktion in `editor.swift`, `gallery_model.swift`, `stitch.swift` oder `update.swift`.
 - OCR-Tests laufen gegen gerenderte Bilder und den echten Safari-Screenshot `test/fixtures/safari-tabellen.png`.
 
 ## Architektur
 
-- `main.swift`: App-Einstieg (`ScreenshotsApp`, Menüleiste), `Store` (zentraler `ObservableObject`: Speicherordner, Einstellungen in `UserDefaults`, Ordner-Überwachung per `DispatchSource`, Aufräumen, Aufnahme), Galerie (`ContentView`), Vorschau, Einstellungen, globales Tastenkürzel über Carbon `RegisterEventHotKey` (braucht keine Bedienungshilfen).
+- `main.swift`: App-Einstieg (`ScreenshotsApp`, `AppDelegate`), Menüleiste (`MenuContent`), Menübefehle (`AppCommands`), globales Tastenkürzel über Carbon `RegisterEventHotKey` (`HotKey`, braucht keine Bedienungshilfen).
+- `store.swift`: `Store` (zentraler `ObservableObject`: Speicherordner, Einstellungen in `UserDefaults`, Ordner-Überwachung per `DispatchSource`, Aufräumen, Aufnahme, Dateiaktionen) und die Systemordner-Helfer.
+- `gallery.swift`: Galerie (`ContentView`, `Cell`, `Thumb`) und das Editorfenster (`EditorWindow`).
+- `preview.swift`: schwebende Vorschau nach einer Aufnahme (`PreviewPanel`, `CapturePreview`).
+- `settings.swift`: Einstellungen (`SettingsView`, Tastennamen `keyNames`) und der Erststart-Dialog (`FirstRunView`).
 - Aufnahmen laufen über `/usr/sbin/screencapture` als Prozess. Die App schreibt außerdem per `defaults` in `com.apple.screencapture`, damit die macOS-Screenshots (⌘⇧3/4/5) im selben Ordner landen; die Galerie erkennt neue Dateien über die Ordner-Überwachung, nicht über einen eigenen Aufnahmeweg.
 - Screenshots erkennt die App am Datei-Tag, das macOS beim Aufnehmen setzt (`isScreenCapture`, `captureTag`); bearbeitete Kopien haben es nicht. Fenster-Aufnahmen und Skalierung leiten sich ebenfalls aus diesen Tags ab.
 - `editor.swift`: Werkzeuge (`Tool`), Markierungen (`Mark`) als bearbeitbare Daten, die erst beim Rendern (`Picture`, `ImageRenderer`) ins Bild gehen; Blur/Verpixeln/Schwärzen (`obscured`), Lupe; OCR mit Vision inklusive eigener Lesereihenfolge (`readingOrder`: Spalten, Tabellen als Tab-getrennte Zeilen) und Wegschneiden der Fenster-Symbolleiste (`toolbarHeight`).
