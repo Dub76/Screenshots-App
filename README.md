@@ -70,6 +70,20 @@ Signiert wird mit dem eigenen Zertifikat „Screenshots Signing“, sonst mit de
 
 `SPARKLE=1 APP=<Pfad> ./build.sh` baut die App für ein DMG: Sie aktualisiert sich dann nicht aus dem Klon, sondern über [Sparkle](https://sparkle-project.org) und den Appcast der GitHub-Releases (`releases/latest/download/appcast.xml`). Sparkle lädt `tools/fetch_sparkle.sh` in einer festen Version nach `vendor/` (nicht im Repo) und prüft die Prüfsumme. Updates signiert ein EdDSA-Schlüssel; der private liegt im Schlüsselbund (Konto `screenshots-app`), eine Sicherung gehört wie das Zertifikat in den Passwort-Manager. Der normale Build und die Tests brauchen Sparkle nicht.
 
+### Release veröffentlichen
+
+`release.sh` baut auf dem Mac ein Release aus einem sauberen Stand mit Versions-Tag. Es verlangt das Zertifikat „Screenshots Signing“, damit Nutzer ihre Freigaben über Updates behalten.
+
+```bash
+git switch main && git pull
+git tag v1.1.0
+./release.sh            # baut nach dist/1.1.0/
+git push origin v1.1.0
+gh release create v1.1.0 dist/1.1.0/Screenshots-1.1.0.dmg dist/1.1.0/Screenshots-1.1.0.dmg.sha256 dist/1.1.0/appcast.xml --title "Screenshots 1.1.0" --notes-file dist/1.1.0/Screenshots-1.1.0.html
+```
+
+In `dist/<Version>/` liegen das Universal-DMG (Apple Silicon und Intel, mit Verknüpfung „Programme“), seine `.sha256`, der Änderungstext (Commit-Titel seit dem letzten Tag) und `appcast.xml`. Den Appcast signiert `generate_appcast` mit dem EdDSA-Schlüssel aus dem Schlüsselbund. Weil die App `releases/latest/download/appcast.xml` abfragt, sieht sie ein Update, sobald das Release als „Latest“ markiert ist; eine Vorabversion (Pre-release) bleibt für Nutzer unsichtbar.
+
 > [!NOTE]
 > Releases enthalten nur den Quellcode, keine fertige App. Aus einem Klon gebaut, hält sich die App über den Update-Check selbst aktuell.
 
