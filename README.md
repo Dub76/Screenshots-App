@@ -157,8 +157,8 @@ Dafür braucht das Repo einmalig drei Secrets (Settings › Secrets and variable
 ```bash
 base64 -i ~/Documents/Screenshots-Signing/"Screenshots Signing.p12" | gh secret set SIGNING_P12
 security find-generic-password -s "Screenshots Signing p12" -w | gh secret set SIGNING_P12_PASSWORD
-tools/fetch_sparkle.sh && k=$(mktemp) && vendor/Sparkle/bin/generate_keys --account screenshots-app -x "$k" \
-  && gh secret set SPARKLE_ED_KEY < "$k"; rm -f "$k"
+tools/fetch_sparkle.sh && d=$(mktemp -d) && vendor/Sparkle/bin/generate_keys --account screenshots-app -x "$d/key" \
+  && gh secret set SPARKLE_ED_KEY < "$d/key"; rm -rf "$d"
 ```
 
 Ohne Actions geht es weiter von Hand: `release.sh` baut auf dem Mac ein Release aus einem sauberen Stand mit Versions-Tag. Es verlangt das Zertifikat „Screenshots Signing“, damit Nutzer ihre Freigaben über Updates behalten. Der Workflow läuft beim Tag trotzdem an und legt einen zweiten Entwurf an, falls das Release noch fehlt; sonst bricht er beim Hochladen ab. Einen überzähligen Entwurf einfach löschen.
