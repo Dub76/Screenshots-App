@@ -89,7 +89,7 @@ Was die App beim ersten Start sonst fragt, steht unter [Datenschutz und Berechti
 
 ### Updates
 
-Die App sucht einmal täglich nach einer neuen Version und fragt vor dem Installieren; von Hand über **Nach Updates suchen** im Menü in der Menüleiste. Die Freigaben bleiben bei Updates erhalten.
+Die App sucht einmal täglich nach einer neuen Version und fragt vor dem Installieren; von Hand über **Nach Updates suchen** im Menü in der Menüleiste oder im App-Menü „Screenshots“. Die Freigaben bleiben bei Updates erhalten.
 
 ### Deinstallieren
 
