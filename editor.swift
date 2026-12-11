@@ -4,7 +4,7 @@ import CoreImage
 import UniformTypeIdentifiers
 import Vision
 
-enum Tool: String, CaseIterable, Identifiable {
+enum Tool: String, CaseIterable, Identifiable, Codable {
     case select = "Auswahl", arrow = "Pfeil", line = "Linie", rect = "Rechteck", ellipse = "Ellipse", pen = "Stift", highlight = "Textmarker", text = "Text", counter = "Nummer", magnify = "Lupe", pipette = "Pipette", blur = "Blur", pixelate = "Verpixeln", redact = "Schwärzen", spotlight = "Spotlight", crop = "Zuschneiden"
     var id: Self { self }
     /// Single-key shortcut in the editor (no modifier, like Preview's and Figma's tools).
@@ -79,6 +79,67 @@ struct Mark {
     var color: Color
     var width: CGFloat
     var text = ""
+}
+
+/// Saved as JSON; the colour as sRGB red, green, blue, opacity.
+extension Mark: Codable {
+    private enum CodingKeys: String, CodingKey { case tool, points, color, width, text }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let rgba = try c.decode([Double].self, forKey: .color), points = try c.decode([CGPoint].self, forKey: .points)
+        guard rgba.count == 4, !points.isEmpty else { // drawing needs a point; a damaged file must not crash the editor
+            throw DecodingError.dataCorruptedError(forKey: .points, in: c, debugDescription: "Mark without points or colour")
+        }
+        self.init(tool: try c.decode(Tool.self, forKey: .tool), points: points,
+                  color: Color(.sRGB, red: rgba[0], green: rgba[1], blue: rgba[2], opacity: rgba[3]),
+                  width: try c.decode(CGFloat.self, forKey: .width), text: try c.decode(String.self, forKey: .text))
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        let ns = NSColor(color).usingColorSpace(.sRGB) ?? .red
+        try c.encode(tool, forKey: .tool)
+        try c.encode(points, forKey: .points)
+        try c.encode([ns.redComponent, ns.greenComponent, ns.blueComponent, ns.alphaComponent].map(Double.init), forKey: .color)
+        try c.encode(width, forKey: .width)
+        try c.encode(text, forKey: .text)
+    }
+}
+
+/// What the editor needs to open a saved picture with its marks still editable: the picture without them (PNG) and the marks.
+private struct MarkFile: Codable {
+    var base: Data
+    var marks: [Mark]
+}
+
+/// Hidden file next to a picture that holds its editable marks (".Bild.png.marks.json"). The gallery skips hidden files.
+func marksURL(_ url: URL) -> URL {
+    url.deletingLastPathComponent().appendingPathComponent(".\(url.lastPathComponent).marks.json")
+}
+
+/// Keeps `marks` on `base` editable for the picture just saved at `url`; without marks an old file goes.
+func saveMarks(_ marks: [Mark], base: CGImage, for url: URL) {
+    let side = marksURL(url), png = NSMutableData()
+    guard !marks.isEmpty, let out = CGImageDestinationCreateWithData(png as CFMutableData, UTType.png.identifier as CFString, 1, nil) else {
+        try? FileManager.default.removeItem(at: side)
+        return
+    }
+    CGImageDestinationAddImage(out, base, nil)
+    guard CGImageDestinationFinalize(out), let data = try? JSONEncoder().encode(MarkFile(base: png as Data, marks: marks)) else { return }
+    try? data.write(to: side, options: .atomic)
+}
+
+/// The picture at `url` without its marks, and the marks, if they were saved with it and still fit:
+/// a picture changed later (by another app) is newer than its marks file and opens as it is.
+func loadMarks(for url: URL) -> (base: CGImage, marks: [Mark])? {
+    let side = marksURL(url)
+    func modified(_ u: URL) -> Date? { try? u.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate }
+    guard let saved = modified(side), let changed = modified(url), saved >= changed,
+          let data = try? Data(contentsOf: side), let file = try? JSONDecoder().decode(MarkFile.self, from: data),
+          let src = CGImageSourceCreateWithData(file.base as CFData, nil), let base = CGImageSourceCreateImageAtIndex(src, 0, nil),
+          let shown = loadImage(url), shown.width == base.width, shown.height == base.height else { return nil }
+    return (base, file.marks)
 }
 
 func box(_ a: CGPoint, _ b: CGPoint) -> CGRect {
@@ -474,9 +535,14 @@ func selectionRect(_ url: URL) -> CGRect? {
     return CGRect(x: v[0], y: v[1], width: v[2], height: v[3])
 }
 
-func tagAsScreenCapture(_ url: URL) {
-    guard let data = try? PropertyListSerialization.data(fromPropertyList: true, format: .binary, options: 0) else { return }
-    _ = data.withUnsafeBytes { setxattr(url.path, "com.apple.metadata:kMDItemIsScreenCapture", $0.baseAddress, data.count, 0, 0) }
+/// `type`: what the capture shows, like screencapture's own "selection", "window", "display" (the gallery filters by it).
+func tagAsScreenCapture(_ url: URL, type: String? = nil) {
+    var tags: [(String, Any)] = [("kMDItemIsScreenCapture", true)]
+    if let type { tags.append(("kMDItemScreenCaptureType", type)) }
+    for (key, value) in tags {
+        guard let data = try? PropertyListSerialization.data(fromPropertyList: value, format: .binary, options: 0) else { continue }
+        _ = data.withUnsafeBytes { setxattr(url.path, "com.apple.metadata:" + key, $0.baseAddress, data.count, 0, 0) }
+    }
 }
 
 /// True for a screenshot of one window (screencapture -w / -l, or ⌘⇧4 then Space): macOS tags its type.
@@ -728,7 +794,7 @@ struct EditorView: View {
         }
         .onDisappear { if let keyMonitor { NSEvent.removeMonitor(keyMonitor) } }
         .task {
-            base = loadImage(url)
+            if let saved = loadMarks(for: url) { base = saved.base; marks = saved.marks } else { base = loadImage(url) }
             if let base { width = max(3, CGFloat(base.width) / 400) } // same visual weight on Retina shots
         }
         .onChange(of: dirty) { _, d in onDirty(d) }
@@ -1063,6 +1129,8 @@ struct EditorView: View {
             return
         }
         CGImageDestinationAddImage(out, img, nil)
-        if CGImageDestinationFinalize(out) { savedVersion = version } else { NSAlert(error: CocoaError(.fileWriteUnknown)).runModal() }
+        guard CGImageDestinationFinalize(out) else { NSAlert(error: CocoaError(.fileWriteUnknown)).runModal(); return }
+        if let base { saveMarks(marks, base: base, for: dest) } // after the picture: an older marks file would not count
+        savedVersion = version
     }
 }
