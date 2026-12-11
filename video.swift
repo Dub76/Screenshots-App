@@ -94,7 +94,6 @@ func makeGIF(_ video: URL, fps: Double = 10, maxWidth: CGFloat = 800) async -> U
     func start(folder: URL, done: @escaping @MainActor (URL) -> Void) {
         guard !picking, process == nil else { return }
         picking = true
-        signal(SIGPIPE, SIG_IGN) // writing the stop key after screencapture ended must not end the app
         hidden = NSApp.windows.filter { $0.isVisible && !($0 is NSPanel) } // keep our windows out of the video
         hidden.forEach { $0.orderOut(nil) }
         // The pick is a silent screenshot whose tag tells the area; -o: a window without its shadow.
@@ -123,7 +122,7 @@ func makeGIF(_ video: URL, fps: Double = 10, maxWidth: CGFloat = 800) async -> U
         // -v video, -k shows the clicks, no -g so no sound is recorded, -x no camera sound
         p.arguments = ["-v", "-k", "-x", "-R\(Int(r.minX)),\(Int(r.minY)),\(Int(r.width)),\(Int(r.height))", dest.path]
         let pipe = Pipe(), err = Pipe()
-        p.standardInput = pipe // screencapture -v stops when a key is typed: stop() writes one
+        p.standardInput = pipe // kept open: screencapture -v may end at EOF on its input
         p.standardOutput = FileHandle.nullDevice
         p.standardError = err
         p.terminationHandler = { proc in
@@ -150,9 +149,8 @@ func makeGIF(_ video: URL, fps: Double = 10, maxWidth: CGFloat = 800) async -> U
 
     func stop() {
         guard let p = process, p.isRunning else { return }
-        try? input?.fileHandleForWriting.write(contentsOf: Data("\n".utf8))
-        // fallback if it ignored the key: Ctrl-C also ends it and keeps the video
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { if p.isRunning { p.interrupt() } }
+        // Ctrl-C ends it at once and keeps the video; a key typed on its input stopped it only seconds later (tested 2026-12-11)
+        p.interrupt()
     }
 
     private func restore() {
