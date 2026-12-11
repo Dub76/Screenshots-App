@@ -34,6 +34,7 @@ Eine native macOS-App mit SwiftUI und AppKit, ohne Xcode-Projekt und ohne Abhän
 
 ### 🗂️ Galerie
 - Gruppen nach Tag, sortiert nach Datum, Name oder Größe
+- **Filter** nach Art (Bereich, Fenster, Bildschirm, Scroll-Screenshot, Video, bearbeitet) und nach **Favoriten** (Rechtsklick „Als Favorit markieren“ setzt das Finder-Tag „Favorit“)
 - Mehrfachauswahl, Drag & Drop, ganz per Tastatur und VoiceOver bedienbar
 - Papierkorb mit Rückgängig
 - **Suche nach Name und nach Text im Bild:** Die App erkennt den Text aller Screenshots im Hintergrund (Cache unter `~/Library/Caches/local.screenshots`)
@@ -44,7 +45,7 @@ Eine native macOS-App mit SwiftUI und AppKit, ohne Xcode-Projekt und ohne Abhän
 - Eigenes Fenster, die Galerie bleibt daneben sichtbar
 - Pfeil, Linie, Rechteck, Ellipse, Stift, Textmarker, Text, Nummer, Lupe, Blur, Verpixeln, Schwärzen, Spotlight, Zuschneiden
 - Spotlight dunkelt alles außerhalb des Rahmens ab; die Pipette kopiert die Farbe unter dem Zeiger als Hex-Wert und übernimmt sie als Zeichenfarbe
-- Markierungen bleiben bearbeitbar; Text wird direkt im Bild getippt
+- Markierungen bleiben bearbeitbar, auch nach dem Sichern: Die App legt sie in einer versteckten Begleitdatei neben das Bild (`.Name.png.marks.json`). Beim nächsten Öffnen im Editor lassen sie sich wieder verschieben, ändern oder löschen. Wird das Bild später in einer anderen App geändert, öffnet es ohne die alten Markierungen. Text wird direkt im Bild getippt
 - Menü **Bild:** drehen, spiegeln, verkleinern (75, 50, 25 %) und **Rahmen** mit Farbverlauf, runden Ecken und Schatten, fertig zum Teilen
 - Blur, Verpixeln und Schwärzen gehen in die Pixel: Verdecktes ist danach wirklich weg
 - Rückgängig und Wiederholen, Rückfrage vor dem Verwerfen ungesicherter Änderungen
@@ -181,7 +182,7 @@ In `dist/<Version>/` liegen das Universal-DMG (Apple Silicon und Intel, mit Verk
 swiftc -swift-version 5 test/main.swift editor.swift gallery_model.swift stitch.swift update.swift pin.swift video.swift -o /tmp/screenshots-test && /tmp/screenshots-test
 ```
 
-Gibt `OK` aus. Die Tests prüfen unter anderem Blur, Verpixeln, Schwärzen, Lupe, Linie, Spotlight, Pipette, Sortierung, Tastaturnavigation, Zusammensetzen von Scroll-Screenshots, GIF-Export, Aufräumen und die OCR samt Lesereihenfolge an gerenderten Bildern und einem echten Safari-Screenshot (`test/fixtures`). Die CI führt sie bei jedem Pull Request aus.
+Gibt `OK` aus. Die Tests prüfen unter anderem Blur, Verpixeln, Schwärzen, Lupe, Linie, Spotlight, Pipette, gesicherte Markierungen, Galerie-Filter, Sortierung, Tastaturnavigation, Zusammensetzen von Scroll-Screenshots, GIF-Export, Aufräumen und die OCR samt Lesereihenfolge an gerenderten Bildern und einem echten Safari-Screenshot (`test/fixtures`). Die CI führt sie bei jedem Pull Request aus.
 
 Das Icon entsteht aus `Icon/AppIcon.icon`; `tools/make_icon.sh` erzeugt daraus `Resources/`.
 

@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 import ImageIO
 // Checkerboard 200x100: blur top-left 50x50 must change only pixels there.
 let ctx = CGContext(data: nil, width: 200, height: 100, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
@@ -411,4 +412,42 @@ let gifDelay = (gifProps[kCGImagePropertyGIFDictionary] as! [CFString: Any])[kCG
 assert(CGImageSourceGetCount(gifSrc) == 3 && abs(gifDelay - 0.1) < 0.01, "gif frames and delay")
 try? FileManager.default.removeItem(at: gifURL)
 assert(GIFWriter(url: gifURL, frames: 0, delay: 0.1) == nil, "no empty gif")
+// Gallery filter: kind from the capture tags, favourites
+assert(shotKind(name: "a.mov", video: true, capture: true, captureType: nil) == .video, "video")
+assert(shotKind(name: "a bearbeitet.png", video: false, capture: false, captureType: nil) == .edited, "edited copy")
+assert(shotKind(name: "a.png", video: false, capture: true, captureType: "window") == .window, "window")
+assert(shotKind(name: "a.png", video: false, capture: true, captureType: "display") == .display, "display")
+assert(shotKind(name: "a.png", video: false, capture: true, captureType: "selection") == .selection, "selection")
+assert(shotKind(name: "x.png", video: false, capture: true, captureType: "scroll") == .scroll, "scroll by tag")
+assert(shotKind(name: "Scroll-Screenshot 2026-12-01.png", video: false, capture: true, captureType: nil) == .scroll, "older scroll by name")
+var kinds = all
+kinds[0].kind = .window; kinds[0].favorite = true; kinds[1].kind = .window
+assert(filterShots(kinds, kind: nil, favoritesOnly: false).count == 4, "no filter")
+assert(filterShots(kinds, kind: .window, favoritesOnly: false).map(\.url.lastPathComponent) == ["b10.png", "a9.png"], "by kind")
+assert(filterShots(kinds, kind: nil, favoritesOnly: true).map(\.url.lastPathComponent) == ["b10.png"], "favourites")
+assert(filterShots(kinds, kind: .edited, favoritesOnly: true).isEmpty, "kind and favourites")
+
+// Editable marks: JSON round trip, and the hidden file next to a saved picture
+let markIn = [Mark(tool: .arrow, points: [CGPoint(x: 1, y: 2), CGPoint(x: 30, y: 40)], color: Color(.sRGB, red: 1, green: 0.5, blue: 0, opacity: 1), width: 4),
+              Mark(tool: .text, points: [CGPoint(x: 5, y: 6)], color: .blue, width: 3, text: "Hallo")]
+let markOut = try! JSONDecoder().decode([Mark].self, from: JSONEncoder().encode(markIn))
+assert(markOut.map(\.tool) == [.arrow, .text] && markOut.map(\.points) == markIn.map(\.points) && markOut[1].text == "Hallo" && markOut[0].width == 4, "marks round trip")
+let orange = NSColor(markOut[0].color).usingColorSpace(.sRGB)!
+assert(abs(orange.redComponent - 1) < 0.01 && abs(orange.greenComponent - 0.5) < 0.01 && orange.blueComponent < 0.01, "colour round trip")
+assert((try? JSONDecoder().decode(Mark.self, from: Data(#"{"tool":"pen","points":[],"color":[1,0,0,1],"width":2,"text":""}"#.utf8))) == nil, "mark without points refused")
+let markDir = FileManager.default.temporaryDirectory.appendingPathComponent("marks-\(UUID().uuidString)")
+try! FileManager.default.createDirectory(at: markDir, withIntermediateDirectories: true)
+let saved = markDir.appendingPathComponent("Bild bearbeitet.png")
+assert(marksURL(saved).lastPathComponent == ".Bild bearbeitet.png.marks.json", "hidden marks file")
+func writePNG(_ i: CGImage, _ u: URL) { let d = CGImageDestinationCreateWithURL(u as CFURL, "public.png" as CFString, 1, nil)!; CGImageDestinationAddImage(d, i, nil); assert(CGImageDestinationFinalize(d)) }
+writePNG(img, saved)
+assert(loadMarks(for: saved) == nil, "no marks file")
+saveMarks(markIn, base: img, for: saved)
+let reopened = loadMarks(for: saved)
+assert(reopened?.marks.count == 2 && reopened?.base.width == img.width && pixel(reopened!.base, x: 1, y: 0)?.r == pixel(img, x: 1, y: 0)?.r && pixel(reopened!.base, x: 0, y: 0)?.r == pixel(img, x: 0, y: 0)?.r, "marks and base back")
+try! FileManager.default.setAttributes([.modificationDate: Date.now.addingTimeInterval(60)], ofItemAtPath: saved.path)
+assert(loadMarks(for: saved) == nil, "picture changed after its marks: opens as it is")
+saveMarks([], base: img, for: saved)
+assert(!FileManager.default.fileExists(atPath: marksURL(saved).path), "no marks: no file")
+try? FileManager.default.removeItem(at: markDir)
 print("OK")

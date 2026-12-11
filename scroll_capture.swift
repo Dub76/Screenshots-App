@@ -142,7 +142,7 @@ import ApplicationServices
             NSAlert(error: CocoaError(.fileWriteUnknown)).runModal()
             return
         }
-        tagAsScreenCapture(dest) // so the gallery treats it like any screenshot (preview, auto-copy)
+        tagAsScreenCapture(dest, type: "scroll") // so the gallery treats it like any screenshot (preview, auto-copy)
         store.reload()
     }
 

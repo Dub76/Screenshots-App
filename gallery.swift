@@ -44,7 +44,11 @@ struct Cell: View {
     var body: some View {
         VStack(spacing: 4) {
             Thumb(shot: shot)
-            Text(shot.url.lastPathComponent).font(.caption).lineLimit(1).truncationMode(.middle)
+            HStack(spacing: 3) {
+                if shot.favorite { Image(systemName: "star.fill").foregroundStyle(.yellow).accessibilityLabel("Favorit") }
+                Text(shot.url.lastPathComponent).lineLimit(1).truncationMode(.middle)
+            }
+            .font(.caption)
             Text(shot.created, format: .dateTime).font(.caption2).foregroundStyle(.secondary)
         }
         .padding(6)
@@ -92,6 +96,8 @@ struct ContentView: View {
     @AppStorage("sortKey") private var sortKey: SortKey = .date
     @AppStorage("sortAscending") private var ascending = false
     @AppStorage("groupByDay") private var grouped = true
+    @State private var kind: ShotKind? // filter; nil = all
+    @State private var favoritesOnly = false
     @State private var renaming: Shot?
     @State private var newName = ""
     @Environment(\.openWindow) private var openWindow
@@ -101,7 +107,7 @@ struct ContentView: View {
         let found = search.isEmpty ? store.shots
             : store.shots.filter { $0.url.lastPathComponent.localizedCaseInsensitiveContains(search)
                 || store.texts[$0.url]?.localizedCaseInsensitiveContains(search) == true }
-        return sortShots(found, by: sortKey, ascending: ascending)
+        return sortShots(filterShots(found, kind: kind, favoritesOnly: favoritesOnly), by: sortKey, ascending: ascending)
     }
 
     var sections: [(title: String, shots: [Shot])] {
@@ -213,6 +219,8 @@ struct ContentView: View {
             Button("Umbenennen …") { startRename(shot) }
             Divider()
         }
+        let allFavorite = targets.allSatisfy(\.favorite)
+        Button(allFavorite ? "Favorit entfernen" : "Als Favorit markieren") { store.setFavorite(targets, !allFavorite) }
         Button(n > 1 ? "\(n) Bilder kopieren" : "Kopieren") { store.copy(targets) }
         Button("Im Finder zeigen") { store.reveal(targets) }
         Button(n > 1 ? "\(n) Bilder verschieben nach …" : "Verschieben nach …") { store.transfer(targets, move: true) }
@@ -285,8 +293,13 @@ struct ContentView: View {
         .focusedSceneValue(\.gallery, galleryActions)
         .overlay {
             if filtered.isEmpty {
-                ContentUnavailableView("Keine Screenshots", systemImage: "camera.viewfinder",
-                                       description: Text("Ordner: \(store.folder.path)"))
+                if kind != nil || favoritesOnly {
+                    ContentUnavailableView("Keine Treffer für den Filter", systemImage: "line.3.horizontal.decrease.circle",
+                                           description: Text("Filter in der Symbolleiste auf „Alle“ stellen."))
+                } else {
+                    ContentUnavailableView("Keine Screenshots", systemImage: "camera.viewfinder",
+                                           description: Text("Ordner: \(store.folder.path)"))
+                }
             }
         }
         .searchable(text: $search, prompt: "Name oder Text im Bild")
@@ -354,6 +367,19 @@ struct ContentView: View {
                 Label("Sortieren", systemImage: "arrow.up.arrow.down")
             }
             .help("Sortieren und gruppieren")
+            Menu {
+                Picker("Art", selection: $kind) {
+                    Text("Alle").tag(ShotKind?.none)
+                    ForEach(ShotKind.allCases) { Text($0.rawValue).tag(Optional($0)) }
+                }
+                .pickerStyle(.inline)
+                Divider()
+                Toggle("Nur Favoriten", isOn: $favoritesOnly)
+            } label: {
+                let on = kind != nil || favoritesOnly
+                Label(on ? "Filter an" : "Filter", systemImage: on ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+            }
+            .help("Nach Aufnahmeart oder Favoriten filtern (Favorit: Rechtsklick auf ein Bild)")
             Button { store.reload() } label: { Label("Aktualisieren", systemImage: "arrow.clockwise") }
                 .help("Aktualisieren (⌘R)")
         }

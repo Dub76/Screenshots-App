@@ -5,7 +5,38 @@ struct Shot: Identifiable, Hashable {
     let created: Date
     let modified: Date
     var size = 0 // bytes
+    var kind = ShotKind.edited
+    var favorite = false // Finder tag `favoriteTag`
     var id: URL { url }
+}
+
+/// Finder tag that marks a favourite.
+let favoriteTag = "Favorit"
+
+/// How a file in the gallery came about, for the filter.
+enum ShotKind: String, CaseIterable, Identifiable {
+    case selection = "Bereich", window = "Fenster", display = "Bildschirm", scroll = "Scroll-Screenshot", video = "Video", edited = "Bearbeitet"
+    var id: Self { self }
+}
+
+/// The kind from the file's screencapture tags (`captureType`: "selection", "window", "display", or "scroll" from this app).
+/// A picture without the screenshot tag is an edited copy (or another image). Scroll screenshots saved
+/// before they got their type tag are known by their name.
+func shotKind(name: String, video: Bool, capture: Bool, captureType: String?) -> ShotKind {
+    if video { return .video }
+    guard capture else { return .edited }
+    switch captureType {
+    case "window"?: return .window
+    case "display"?: return .display
+    case "scroll"?: return .scroll
+    case nil where name.hasPrefix("Scroll-Screenshot"): return .scroll
+    default: return .selection
+    }
+}
+
+/// Shots of one kind (nil = all), optionally only favourites.
+func filterShots(_ shots: [Shot], kind: ShotKind?, favoritesOnly: Bool) -> [Shot] {
+    shots.filter { (kind == nil || $0.kind == kind) && (!favoritesOnly || $0.favorite) }
 }
 
 enum SortKey: String, CaseIterable, Identifiable {
