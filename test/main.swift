@@ -378,6 +378,13 @@ ud.setPersistentDomain(["hotkeyLabel": "⌥⇧4"], forName: newID)
 assert(!adoptDefaults(from: oldID, into: newID), "keeps newer settings")
 assert(ud.persistentDomain(forName: newID)?["hotkeyLabel"] as? String == "⌥⇧4", "not overwritten")
 assert(!adoptDefaults(from: oldID, into: oldID), "same identifier")
+
+// Branch guard before an update: switch back to main only from a clean named branch.
+assert(cloneState(head: "main\n", status: "") == .onMain, "on main")
+assert(cloneState(head: "main\n", status: " M store.swift\n") == .onMain, "on main: pull decides")
+assert(cloneState(head: "claude/test\n", status: "") == .branch("claude/test"), "clean test branch")
+assert(cloneState(head: "claude/test\n", status: " M store.swift\n") == .dirty("claude/test"), "changes stay")
+assert(cloneState(head: "HEAD\n", status: "") == .detached, "detached HEAD")
 ud.removePersistentDomain(forName: oldID); ud.removePersistentDomain(forName: newID)
 assert(changeList(["a", "b", "c"], limit: 2) == "• a\n• b\n… und 1 weitere", "list capped at the limit")
 

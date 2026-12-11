@@ -35,6 +35,19 @@ func changeList(_ changes: [String], limit: Int = 12) -> String {
     return lines.joined(separator: "\n")
 }
 
+/// Where the local clone stands before an update, from `git rev-parse --abbrev-ref HEAD` and
+/// `git status --porcelain --untracked-files=no`. Only a clean other branch may be left for `main`:
+/// uncommitted changes would be carried along or block the switch, and commits on a detached HEAD
+/// belong to no branch and would get lost. Untracked files stay put on a switch, so they do not count.
+enum CloneState: Equatable { case onMain, branch(String), dirty(String), detached }
+
+func cloneState(head: String, status: String) -> CloneState {
+    let b = head.trimmingCharacters(in: .whitespacesAndNewlines)
+    if b == "main" { return .onMain }
+    if b == "HEAD" { return .detached }
+    return status.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? .branch(b) : .dirty(b)
+}
+
 /// Bundle identifier of builds before 2026-12: its settings move once to the new identifier.
 let legacyBundleID = "local.screenshots"
 
@@ -158,8 +171,34 @@ func adoptDefaults(from old: String, into domain: String, _ d: UserDefaults = .s
     }
 
     /// `git pull --ff-only` and `./build.sh` in the local clone, then restarts the new build.
+    /// If the clone is on another branch (after testing a pull request), offers to switch back to `main` first.
     func install() {
         guard let folder, !installing else { return }
+        var switchToMain = false
+        if let head = git(["rev-parse", "--abbrev-ref", "HEAD"], in: folder),
+           let status = git(["status", "--porcelain", "--untracked-files=no"], in: folder) {
+            switch cloneState(head: head, status: status) {
+            case .onMain: break
+            case .dirty(let b):
+                alert("Update nicht möglich", "Das Repository steht auf „\(b)“ und hat nicht gesicherte Änderungen. "
+                    + "Screenshots wechselt deshalb nicht zu main. Die Änderungen sichern oder verwerfen und dann erneut aktualisieren.")
+                return
+            case .detached:
+                alert("Update nicht möglich", "Das Repository steht auf keinem Branch (losgelöster HEAD). "
+                    + "Screenshots wechselt deshalb nicht zu main. Im Terminal mit „git switch main“ zurückwechseln.")
+                return
+            case .branch(let b):
+                NSApp.activate()
+                let a = NSAlert()
+                a.messageText = "Zurück zu main wechseln?"
+                a.informativeText = "Das Repository steht auf „\(b)“. Updates kommen von main. "
+                    + "Der Branch „\(b)“ bleibt erhalten."
+                a.addButton(withTitle: "Zu main wechseln und aktualisieren")
+                a.addButton(withTitle: "Abbrechen")
+                guard a.runModal() == .alertFirstButtonReturn else { return }
+                switchToMain = true
+            }
+        }
         installing = true
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/zsh")
@@ -167,6 +206,7 @@ func adoptDefaults(from old: String, into domain: String, _ d: UserDefaults = .s
         // Only main: pulling into another branch would merge into work in progress.
         p.arguments = ["-c", """
             set -e
+            \(switchToMain ? "git switch main" : "")
             [[ "$(git symbolic-ref --short HEAD)" == main ]] || { echo "Das Repository ist nicht auf main, sondern auf $(git symbolic-ref --short HEAD)." >&2; exit 1; }
             git pull --ff-only
             ./build.sh
@@ -193,6 +233,21 @@ func adoptDefaults(from old: String, into domain: String, _ d: UserDefaults = .s
             }
         }
         do { try p.run() } catch { installing = false; alert("Update fehlgeschlagen", error.localizedDescription) }
+    }
+
+    /// Output of a quick git command in the clone, nil if it fails.
+    private func git(_ args: [String], in folder: String) -> String? {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+        p.arguments = args
+        p.currentDirectoryURL = URL(fileURLWithPath: folder)
+        let out = Pipe()
+        p.standardOutput = out
+        p.standardError = FileHandle.nullDevice
+        guard (try? p.run()) != nil else { return nil }
+        let data = out.fileHandleForReading.readDataToEndOfFile()
+        p.waitUntilExit()
+        return p.terminationStatus == 0 ? String(data: data, encoding: .utf8) : nil
     }
 
     private func alert(_ title: String, _ text: String) {

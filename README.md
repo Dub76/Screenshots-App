@@ -144,7 +144,7 @@ Signiert wird mit dem eigenen Zertifikat „Screenshots Signing“, sonst mit de
 
 `SPARKLE=1 APP=<Pfad> ./build.sh` baut die App für ein DMG: Sie aktualisiert sich dann nicht aus dem Klon, sondern über [Sparkle](https://sparkle-project.org) und den Appcast der GitHub-Releases (`releases/latest/download/appcast.xml`). Sparkle lädt `tools/fetch_sparkle.sh` in einer festen Version nach `vendor/` (nicht im Repo) und prüft die Prüfsumme. Updates signiert ein EdDSA-Schlüssel; der private liegt im Schlüsselbund (Konto `screenshots-app`), eine Sicherung gehört wie das Zertifikat in den Passwort-Manager. Der normale Build und die Tests brauchen Sparkle nicht.
 
-Aus einem Klon gebaut, aktualisiert sich die App nicht über Sparkle, sondern aus dem Klon: Der Update-Check vergleicht einmal täglich mit den Commits auf `main` und macht nach Bestätigung `git pull --ff-only` und `./build.sh` (nur wenn das Repo auf `main` steht).
+Aus einem Klon gebaut, aktualisiert sich die App nicht über Sparkle, sondern aus dem Klon: Der Update-Check vergleicht einmal täglich mit den Commits auf `main` und macht nach Bestätigung `git pull --ff-only` und `./build.sh`. Steht der Klon auf einem anderen Branch (etwa nach dem Test eines Pull Requests), bietet die App an, zuerst zurück zu `main` zu wechseln; der Branch bleibt erhalten. Mit nicht gesicherten Änderungen oder ohne Branch wechselt sie nicht.
 
 ### Release veröffentlichen
 
