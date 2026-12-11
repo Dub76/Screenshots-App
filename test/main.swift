@@ -1,4 +1,5 @@
 import SwiftUI
+import ImageIO
 // Checkerboard 200x100: blur top-left 50x50 must change only pixels there.
 let ctx = CGContext(data: nil, width: 200, height: 100, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
 ctx.setFillColor(.white); ctx.fill(CGRect(x: 0, y: 0, width: 200, height: 100)); ctx.setFillColor(.black)
@@ -396,4 +397,18 @@ assert(pinSize(CGSize(width: 400, height: 300), fitting: CGSize(width: 800, heig
 assert(pinSize(CGSize(width: 1600, height: 400), fitting: CGSize(width: 800, height: 600)) == CGSize(width: 800, height: 200), "too wide")
 assert(pinSize(CGSize(width: 300, height: 3000), fitting: CGSize(width: 800, height: 600)) == CGSize(width: 60, height: 600), "scroll shot")
 assert(pinSize(.zero, fitting: CGSize(width: 800, height: 600)).width > 0, "empty image")
+// Screen videos: file types, duration labels, GIF frame size and the GIF writer
+assert(isVideo(URL(fileURLWithPath: "/x/Bildschirmvideo.MOV")) && !isVideo(URL(fileURLWithPath: "/x/a.png")), "video by extension")
+assert(durationLabel(7.4) == "0:07" && durationLabel(750) == "12:30" && durationLabel(3903) == "1:05:03" && durationLabel(-1) == "0:00", "duration labels")
+assert(gifSize(CGSize(width: 1600, height: 900)) == CGSize(width: 800, height: 450) && gifSize(CGSize(width: 400, height: 300)) == CGSize(width: 400, height: 300), "gif size")
+let gifURL = FileManager.default.temporaryDirectory.appendingPathComponent("test-\(UUID().uuidString).gif")
+let gifW = GIFWriter(url: gifURL, frames: 3, delay: 0.1)!
+for _ in 0..<3 { gifW.add(img) }
+assert(gifW.finish(), "gif written")
+let gifSrc = CGImageSourceCreateWithURL(gifURL as CFURL, nil)!
+let gifProps = CGImageSourceCopyPropertiesAtIndex(gifSrc, 1, nil) as! [CFString: Any]
+let gifDelay = (gifProps[kCGImagePropertyGIFDictionary] as! [CFString: Any])[kCGImagePropertyGIFDelayTime] as! Double
+assert(CGImageSourceGetCount(gifSrc) == 3 && abs(gifDelay - 0.1) < 0.01, "gif frames and delay")
+try? FileManager.default.removeItem(at: gifURL)
+assert(GIFWriter(url: gifURL, frames: 0, delay: 0.1) == nil, "no empty gif")
 print("OK")

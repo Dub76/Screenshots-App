@@ -468,6 +468,17 @@ func captureTag(_ url: URL, _ key: String) -> Any? {
     return try? PropertyListSerialization.propertyList(from: data, format: nil)
 }
 
+/// The area the user picked, from the tag screencapture writes on its file.
+func selectionRect(_ url: URL) -> CGRect? {
+    guard let v = captureTag(url, "kMDItemScreenCaptureGlobalRect") as? [Double], v.count == 4 else { return nil }
+    return CGRect(x: v[0], y: v[1], width: v[2], height: v[3])
+}
+
+func tagAsScreenCapture(_ url: URL) {
+    guard let data = try? PropertyListSerialization.data(fromPropertyList: true, format: .binary, options: 0) else { return }
+    _ = data.withUnsafeBytes { setxattr(url.path, "com.apple.metadata:kMDItemIsScreenCapture", $0.baseAddress, data.count, 0, 0) }
+}
+
 /// True for a screenshot of one window (screencapture -w / -l, or ⌘⇧4 then Space): macOS tags its type.
 func isWindowCapture(_ url: URL) -> Bool {
     captureTag(url, "kMDItemScreenCaptureType") as? String == "window"

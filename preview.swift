@@ -48,21 +48,35 @@ struct CapturePreview: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            if let img = NSImage(contentsOf: url) {
-                Image(nsImage: img).resizable().scaledToFit()
+            if isVideo(url) {
+                Thumb(shot: Shot(url: url, created: .now, modified: .now))
                     .frame(maxHeight: 120)
                     .clipShape(RoundedRectangle(cornerRadius: 6))
                     .onDrag { NSItemProvider(contentsOf: url) ?? NSItemProvider() }
                     .help("In eine andere App ziehen")
+                HStack {
+                    Button("Abspielen") { store.play(url); PreviewPanel.close() }
+                    Button("Als GIF") { store.exportGIF(url); PreviewPanel.close() }
+                    Button("Löschen", role: .destructive) { store.trash(url: url); PreviewPanel.close() }
+                }
+                .controlSize(.small)
+            } else {
+                if let img = NSImage(contentsOf: url) {
+                    Image(nsImage: img).resizable().scaledToFit()
+                        .frame(maxHeight: 120)
+                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                        .onDrag { NSItemProvider(contentsOf: url) ?? NSItemProvider() }
+                        .help("In eine andere App ziehen")
+                }
+                HStack {
+                    Button("Kopieren") { store.copy(url: url); PreviewPanel.close() }
+                    Button("Bearbeiten") { PreviewPanel.close(); store.requestEdit(url) }
+                    Button("Anheften") { store.pin(url: url); PreviewPanel.close() }
+                        .help("Als schwebendes Fenster immer im Vordergrund zeigen")
+                    Button("Löschen", role: .destructive) { store.trash(url: url); PreviewPanel.close() }
+                }
+                .controlSize(.small)
             }
-            HStack {
-                Button("Kopieren") { store.copy(url: url); PreviewPanel.close() }
-                Button("Bearbeiten") { PreviewPanel.close(); store.requestEdit(url) }
-                Button("Anheften") { store.pin(url: url); PreviewPanel.close() }
-                    .help("Als schwebendes Fenster immer im Vordergrund zeigen")
-                Button("Löschen", role: .destructive) { store.trash(url: url); PreviewPanel.close() }
-            }
-            .controlSize(.small)
         }
         .padding(10)
         .frame(maxWidth: .infinity, maxHeight: .infinity)

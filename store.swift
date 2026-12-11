@@ -150,7 +150,7 @@ func isScreenCapture(_ url: URL) -> Bool {
         let keys: [URLResourceKey] = [.creationDateKey, .contentModificationDateKey, .fileSizeKey]
         let urls = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: keys, options: .skipsHiddenFiles)) ?? []
         shots = urls
-            .filter { imageExts.contains($0.pathExtension.lowercased()) }
+            .filter { imageExts.contains($0.pathExtension.lowercased()) || isVideo($0) }
             .map { url in
                 let v = try? url.resourceValues(forKeys: Set(keys))
                 return Shot(url: url, created: v?.creationDate ?? .distantPast, modified: v?.contentModificationDate ?? .distantPast,
@@ -158,7 +158,8 @@ func isScreenCapture(_ url: URL) -> Bool {
             }
             .sorted { $0.created > $1.created }
         // New, just-created files: a screenshot from the app or from Cmd+Shift+3/4/5. Renames keep their old date.
-        let fresh = shots.filter { known != nil && !known!.contains($0.url) && $0.created > Date.now.addingTimeInterval(-30) }
+        // Videos are announced by recordVideo() once screencapture has finished writing them.
+        let fresh = shots.filter { known != nil && !known!.contains($0.url) && $0.created > Date.now.addingTimeInterval(-30) && !isVideo($0.url) }
         known = Set(shots.map(\.url))
         if let newest = fresh.first?.url {
             // The screenshot tag is written right after the file; give it a moment.
@@ -217,6 +218,29 @@ func isScreenCapture(_ url: URL) -> Bool {
         capture(["-R\(Int(r.minX)),\(Int(r.minY)),\(Int(r.width)),\(Int(r.height))"])
     }
 
+    /// Screen video of an area or a window (video.swift); the preview shows it when it is done.
+    func recordVideo() {
+        Recorder.shared.start(folder: folder) { [weak self] url in
+            guard let self else { return }
+            reload()
+            if UserDefaults.standard.object(forKey: "showPreview") as? Bool ?? true { PreviewPanel.show(url, store: self) }
+        }
+    }
+
+    func play(_ url: URL) { NSWorkspace.shared.open(url) }
+
+    /// Saves the video as a GIF beside it; the gallery shows it as soon as it is written.
+    func exportGIF(_ url: URL) {
+        Task {
+            if await makeGIF(url) == nil {
+                let a = NSAlert()
+                a.messageText = "GIF-Export fehlgeschlagen"
+                a.informativeText = "Gibt es neben dem Video schon eine Datei „\(url.deletingPathExtension().lastPathComponent).gif“?"
+                a.runModal()
+            }
+        }
+    }
+
     private func announce(_ url: URL) {
         guard FileManager.default.fileExists(atPath: url.path), isScreenCapture(url) else { return }
         // a picked region, not a window or a whole screen: remember it for "Letzten Bereich erneut aufnehmen"
@@ -271,15 +295,20 @@ func isScreenCapture(_ url: URL) -> Bool {
     }
 
     func openInPreview(_ s: Shot) {
+        if isVideo(s.url) { play(s.url); return } // Preview can't play videos
         NSWorkspace.shared.open([s.url], withApplicationAt: URL(fileURLWithPath: "/System/Applications/Preview.app"),
                                 configuration: NSWorkspace.OpenConfiguration())
     }
 
     func copy(_ shots: [Shot]) {
-        let images = shots.compactMap { NSImage(contentsOf: $0.url) }
-        guard !images.isEmpty else { return }
+        // videos go as files, which Finder, Mail and chats take
+        let items: [NSPasteboardWriting] = shots.compactMap { s -> NSPasteboardWriting? in
+            if isVideo(s.url) { return s.url as NSURL }
+            return NSImage(contentsOf: s.url)
+        }
+        guard !items.isEmpty else { return }
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.writeObjects(images)
+        NSPasteboard.general.writeObjects(items)
     }
 
     /// Moves or copies the files into a folder the user picks; never overwrites a file there.
@@ -312,6 +341,7 @@ func isScreenCapture(_ url: URL) -> Bool {
     }
 
     func requestEdit(_ url: URL) {
+        if isVideo(url) { play(url); return } // the editor is for pictures
         editRequest = url
         openMain?()
         NSApp.activate()
@@ -323,6 +353,7 @@ func isScreenCapture(_ url: URL) -> Bool {
     }
 
     func copy(url: URL) {
+        if isVideo(url) { copy([Shot(url: url, created: .now, modified: .now)]); return }
         guard let img = NSImage(contentsOf: url) else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.writeObjects([img])

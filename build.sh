@@ -16,7 +16,7 @@ if [[ -n "$SPARKLE" ]]; then
   tools/fetch_sparkle.sh
   flags=(-D SPARKLE -F vendor/Sparkle -framework Sparkle -Xlinker -rpath -Xlinker @executable_path/../Frameworks)
 fi
-sources=(main.swift store.swift gallery.swift preview.swift settings.swift editor.swift gallery_model.swift stitch.swift scroll_capture.swift update.swift pin.swift)
+sources=(main.swift store.swift gallery.swift preview.swift settings.swift editor.swift gallery_model.swift stitch.swift scroll_capture.swift update.swift pin.swift video.swift)
 if [[ -n "$SPARKLE" ]]; then
   # The DMG is for any Mac: Apple silicon and Intel in one binary (Sparkle.framework is universal already).
   bin=$(mktemp -d)
@@ -40,6 +40,7 @@ cat > "$APP/Contents/Info.plist" <<'EOF'
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSMicrophoneUsageDescription</key><string>Bildschirmvideos mit Ton vom Mikrofon aufnehmen (nur wenn „Mit Mikrofon“ eingeschaltet ist).</string>
   <key>CFBundleIconName</key><string>AppIcon</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
 </dict></plist>
