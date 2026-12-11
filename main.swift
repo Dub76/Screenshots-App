@@ -71,8 +71,20 @@ struct MenuContent: View {
                 do { if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() } }
                 catch { NSAlert(error: error).runModal() }
             }))
-        if updater.enabled {
+        if updater.enabled || updater.usesSparkle {
             Divider()
+            UpdateItems(updater: updater)
+        }
+        Divider()
+        Button("Beenden") { NSApp.terminate(nil) }.keyboardShortcut("q")
+    }
+}
+
+/// The update entries, in the menu bar extra and in the app menu under "Über Screenshots".
+struct UpdateItems: View {
+    @ObservedObject var updater: Updater
+    var body: some View {
+        if updater.enabled {
             if updater.installing {
                 Text("Update wird installiert …")
             } else if updater.available > 0 {
@@ -81,11 +93,8 @@ struct MenuContent: View {
                 Button("Nach Updates suchen") { Task { await updater.check(manual: true) } }
             }
         } else if updater.usesSparkle {
-            Divider()
             Button("Nach Updates suchen") { updater.checkWithSparkle() }
         }
-        Divider()
-        Button("Beenden") { NSApp.terminate(nil) }.keyboardShortcut("q")
     }
 }
 
@@ -93,6 +102,7 @@ struct MenuContent: View {
 /// Gallery and editor commands act through the focused scene's GalleryActions / EditorActions.
 struct AppCommands: Commands {
     @ObservedObject var store: Store
+    @ObservedObject var updater: Updater
     @FocusedValue(\.gallery) private var gallery
     @FocusedValue(\.editor) private var editor
     // the gallery's trash undo; read on each update of the menus (the store publishes after every trash and restore)
@@ -138,6 +148,7 @@ struct AppCommands: Commands {
         }
         // replacing .newItem also drops the editor WindowGroup's "Neues Fenster", which would open an empty editor
         // one group: .saveItem does not exist without a document scene, and a second group at .newItem is dropped
+        CommandGroup(after: .appInfo) { UpdateItems(updater: updater) }
         CommandGroup(replacing: .newItem) {
             Button("Als Kopie sichern") { editor?.saveCopy() }.keyboardShortcut("s").disabled(editor == nil)
             Button("Original überschreiben") { editor?.overwrite() }.disabled(editor == nil)
@@ -229,7 +240,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     var body: some Scene {
         Window("Screenshots", id: "main") { ContentView(store: store).frame(minWidth: 800, minHeight: 500) }
-            .commands { AppCommands(store: store) }
+            .commands { AppCommands(store: store, updater: updater) }
         WindowGroup("Editor", id: "editor", for: URL.self) { $url in
             if let url { EditorWindow(url: url) }
         }
