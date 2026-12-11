@@ -1,19 +1,32 @@
 import SwiftUI
 import AppKit
 import QuickLookThumbnailing
+import AVFoundation
 import Carbon.HIToolbox
 import ServiceManagement
 
 struct Thumb: View {
     let shot: Shot
     @State private var image: NSImage?
+    @State private var duration: Double? // videos only
 
     var body: some View {
         Group {
             if let image { Image(nsImage: image).resizable().scaledToFit() } else { ProgressView() }
         }
         .frame(width: 200, height: 130)
+        .overlay(alignment: .bottomTrailing) {
+            if isVideo(shot.url) {
+                Label(duration.map(durationLabel) ?? "Video", systemImage: "play.fill")
+                    .font(.caption.monospacedDigit())
+                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(.black.opacity(0.6), in: Capsule())
+                    .foregroundStyle(.white)
+                    .padding(6)
+            }
+        }
         .task(id: shot.modified) {
+            if isVideo(shot.url) { duration = try? await AVURLAsset(url: shot.url).load(.duration).seconds }
             let req = QLThumbnailGenerator.Request(fileAt: shot.url, size: CGSize(width: 200, height: 130),
                                                    scale: 2, representationTypes: .thumbnail)
             image = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: req).nsImage
@@ -117,7 +130,9 @@ struct ContentView: View {
     }
 
     /// The editor gets its own window, so the gallery stays in view (windows.md); one window per file.
-    private func edit(_ url: URL) { openWindow(id: "editor", value: url) }
+    private func edit(_ url: URL) {
+        if isVideo(url) { store.play(url) } else { openWindow(id: "editor", value: url) } // ↩ and double-click play a video
+    }
 
     private var selectedShots: [Shot] { filtered.filter { selection.contains($0.url) } }
 
@@ -185,7 +200,12 @@ struct ContentView: View {
     @ViewBuilder private func menu(for shot: Shot) -> some View {
         let targets = selection.contains(shot.url) ? selectedShots : [shot]
         let n = targets.count
-        if n == 1 {
+        if n == 1, isVideo(shot.url) {
+            Button("Abspielen") { store.play(shot.url) }
+            Button("Als GIF exportieren") { store.exportGIF(shot.url) }
+            Button("Umbenennen …") { startRename(shot) }
+            Divider()
+        } else if n == 1 {
             Button("Bearbeiten") { edit(shot.url) }
             Button("In Vorschau öffnen") { store.openInPreview(shot) }
             Button("Anheften") { store.pin(url: shot.url) }

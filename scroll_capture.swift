@@ -158,22 +158,9 @@ import ApplicationServices
         p.isReleasedWhenClosed = false
         p.sharingType = .none
         p.contentView = NSHostingView(rootView: ScrollPanelView(capture: self))
-        p.setFrameOrigin(panelOrigin(size))
+        p.setFrameOrigin(panelOrigin(size, avoiding: rect))
         p.orderFrontRegardless()
         panel = p
-    }
-
-    /// Below the area if it fits, else above it, else the top right of the screen: never over the area.
-    private func panelOrigin(_ size: NSSize) -> NSPoint {
-        let screen = NSScreen.screens.first { $0.frame.contains(NSPoint(x: rect.midX, y: NSScreen.screens[0].frame.height - rect.midY)) }
-            ?? NSScreen.main ?? NSScreen.screens[0]
-        let vf = screen.visibleFrame
-        let primaryH = NSScreen.screens[0].frame.height
-        let areaBottom = primaryH - rect.maxY, areaTop = primaryH - rect.minY // AppKit y, bottom-left origin
-        let x = min(max(rect.minX, vf.minX + 8), vf.maxX - size.width - 8)
-        if areaBottom - 8 - size.height >= vf.minY { return NSPoint(x: x, y: areaBottom - 8 - size.height) }
-        if areaTop + 8 + size.height <= vf.maxY { return NSPoint(x: x, y: areaTop + 8) }
-        return NSPoint(x: vf.maxX - size.width - 8, y: vf.maxY - size.height - 8)
     }
 }
 
@@ -207,17 +194,6 @@ func scrollDown(points: CGFloat, at point: CGPoint) {
                           wheel1: -Int32(points), wheel2: 0, wheel3: 0) else { return }
     e.location = point
     e.post(tap: .cghidEventTap)
-}
-
-/// The area the user picked, from the tag screencapture writes on its file.
-func selectionRect(_ url: URL) -> CGRect? {
-    guard let v = captureTag(url, "kMDItemScreenCaptureGlobalRect") as? [Double], v.count == 4 else { return nil }
-    return CGRect(x: v[0], y: v[1], width: v[2], height: v[3])
-}
-
-func tagAsScreenCapture(_ url: URL) {
-    guard let data = try? PropertyListSerialization.data(fromPropertyList: true, format: .binary, options: 0) else { return }
-    _ = data.withUnsafeBytes { setxattr(url.path, "com.apple.metadata:kMDItemIsScreenCapture", $0.baseAddress, data.count, 0, 0) }
 }
 
 /// One silent capture of `rect` (global points, top-left origin).

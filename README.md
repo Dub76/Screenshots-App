@@ -26,6 +26,7 @@ Eine native macOS-App mit SwiftUI und AppKit, ohne Xcode-Projekt und ohne Abhän
 - Bereich, Fenster, ganzer Bildschirm, mit Selbstauslöser (3, 5 oder 10 s)
 - **Letzten Bereich erneut aufnehmen** (⇧⌘1): derselbe Ausschnitt wie bei der letzten Bereichsaufnahme, auch nach ⌘⇧4
 - **Scroll-Screenshot:** lange Seiten als ein Bild, automatisch oder selbst scrollend
+- **Bildschirmvideo** (⌘5 oder Menüleiste): Bereich wählen oder mit der Leertaste ein Fenster, dann läuft die Aufnahme mit sichtbaren Mausklicks und ohne Ton. Stopp über das kleine Fenster neben dem Bereich oder „Videoaufnahme beenden“ in der Menüleiste. Das Video landet als `.mov` im Speicherordner; „Als GIF exportieren“ legt daneben ein GIF ab (10 Bilder/s, höchstens 800 px breit).
 - Globales, einstellbares Tastenkürzel (Standard ⌥⇧4) und Menü in der Menüleiste
 - **Vorschau** nach jeder Aufnahme, auch für ⌘⇧3/4/5: kopieren, bearbeiten, löschen oder herausziehen; wahlweise öffnet sich gleich der Editor
 - Automatisch in die Zwischenablage (abschaltbar)
@@ -36,7 +37,8 @@ Eine native macOS-App mit SwiftUI und AppKit, ohne Xcode-Projekt und ohne Abhän
 - Mehrfachauswahl, Drag & Drop, ganz per Tastatur und VoiceOver bedienbar
 - Papierkorb mit Rückgängig
 - **Suche nach Name und nach Text im Bild:** Die App erkennt den Text aller Screenshots im Hintergrund (Cache unter `~/Library/Caches/local.screenshots`)
-- **Aufräumen:** Screenshots nach 7 bis 90 Tagen automatisch in den Papierkorb
+- Videos mit Dauer im Vorschaubild; Doppelklick spielt sie ab
+- **Aufräumen:** Screenshots und Bildschirmvideos nach 7 bis 90 Tagen automatisch in den Papierkorb
 
 ### ✏️ Editor
 - Eigenes Fenster, die Galerie bleibt daneben sichtbar
@@ -103,7 +105,7 @@ Screenshots aus „Programme“ in den Papierkorb legen. Einstellungen liegen in
 | ⌘3 | Bildschirm | <kbd>T</kbd> / <kbd>N</kbd> | Text / Nummer |
 | ⌘4 | Scroll-Screenshot | <kbd>L</kbd> / <kbd>I</kbd> | Lupe / Pipette |
 | ⇧⌘1 | Letzten Bereich erneut | <kbd>S</kbd> / <kbd>B</kbd> / <kbd>X</kbd> / <kbd>F</kbd> | Schwärzen / Blur / Verpixeln / Spotlight |
-| | | <kbd>C</kbd> | Zuschneiden |
+| ⌘5 | Bildschirmvideo | <kbd>C</kbd> | Zuschneiden |
 
 In der Galerie: Pfeiltasten wählen, ⇧ + Pfeil erweitert die Auswahl, ⏎ öffnet den Editor. Im Editor: ⌘Z / ⇧⌘Z, ⌘S sichert eine Kopie, Esc schließt.
 
@@ -175,10 +177,10 @@ In `dist/<Version>/` liegen das Universal-DMG (Apple Silicon und Intel, mit Verk
 ### Tests
 
 ```bash
-swiftc -swift-version 5 test/main.swift editor.swift gallery_model.swift stitch.swift update.swift pin.swift -o /tmp/screenshots-test && /tmp/screenshots-test
+swiftc -swift-version 5 test/main.swift editor.swift gallery_model.swift stitch.swift update.swift pin.swift video.swift -o /tmp/screenshots-test && /tmp/screenshots-test
 ```
 
-Gibt `OK` aus. Die Tests prüfen unter anderem Blur, Verpixeln, Schwärzen, Lupe, Linie, Spotlight, Pipette, Sortierung, Tastaturnavigation, Zusammensetzen von Scroll-Screenshots, Aufräumen und die OCR samt Lesereihenfolge an gerenderten Bildern und einem echten Safari-Screenshot (`test/fixtures`). Die CI führt sie bei jedem Pull Request aus.
+Gibt `OK` aus. Die Tests prüfen unter anderem Blur, Verpixeln, Schwärzen, Lupe, Linie, Spotlight, Pipette, Sortierung, Tastaturnavigation, Zusammensetzen von Scroll-Screenshots, GIF-Export, Aufräumen und die OCR samt Lesereihenfolge an gerenderten Bildern und einem echten Safari-Screenshot (`test/fixtures`). Die CI führt sie bei jedem Pull Request aus.
 
 Das Icon entsteht aus `Icon/AppIcon.icon`; `tools/make_icon.sh` erzeugt daraus `Resources/`.
 

@@ -70,7 +70,7 @@ struct SettingsView: View {
                 Toggle("Vorschaufenster zeigen", isOn: $showPreview).disabled(editAfterCapture)
             }
             Section("Aufräumen") {
-                Picker("Screenshots in den Papierkorb nach", selection: Binding(
+                Picker("Aufnahmen in den Papierkorb nach", selection: Binding(
                     get: { store.cleanupDays },
                     set: { d in
                         if d > 0, !store.expired(days: d).isEmpty { pendingDays = d } else { store.cleanupDays = d }
@@ -78,10 +78,10 @@ struct SettingsView: View {
                     Text("Nie").tag(0)
                     ForEach([7, 14, 30, 90], id: \.self) { Text("\($0) Tagen").tag($0) }
                 }
-                Text("Nur echte Screenshots, keine bearbeiteten Kopien oder anderen Bilder im Ordner. Prüft stündlich.")
+                Text("Nur echte Screenshots und Bildschirmvideos, keine bearbeiteten Kopien, GIFs oder anderen Dateien im Ordner. Prüft stündlich.")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            .confirmationDialog(pendingDays.map { "\(store.expired(days: $0).count) Screenshots älter als \($0) Tage jetzt in den Papierkorb legen?" } ?? "",
+            .confirmationDialog(pendingDays.map { "\(store.expired(days: $0).count) Aufnahmen älter als \($0) Tage jetzt in den Papierkorb legen?" } ?? "",
                                 isPresented: Binding(get: { pendingDays != nil }, set: { if !$0 { pendingDays = nil } })) {
                 Button("In den Papierkorb") { if let d = pendingDays { store.cleanupDays = d } }
                 Button("Abbrechen", role: .cancel) {}
