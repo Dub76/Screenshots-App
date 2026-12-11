@@ -37,6 +37,7 @@ struct MenuContent: View {
     @ObservedObject var updater: Updater
     @ObservedObject private var pins = Pins.shared
     @ObservedObject private var recorder = Recorder.shared
+    @AppStorage("videoAudio") private var videoAudio = false
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
@@ -51,6 +52,7 @@ struct MenuContent: View {
         } else {
             Button("Bildschirmvideo …") { store.recordVideo() }
         }
+        Toggle("Video mit Mikrofon", isOn: $videoAudio).disabled(recorder.since != nil)
         Picker("Selbstauslöser", selection: $store.timer) {
             Text("Aus").tag(0)
             ForEach([3, 5, 10], id: \.self) { Text("\($0) Sekunden").tag($0) }
@@ -101,6 +103,7 @@ struct AppCommands: Commands {
     @AppStorage("sortKey") private var sortKey: SortKey = .date
     @AppStorage("sortAscending") private var ascending = false
     @AppStorage("groupByDay") private var grouped = true
+    @AppStorage("videoAudio") private var videoAudio = false
 
     private var count: Int { gallery?.count ?? 0 }
 
@@ -115,6 +118,7 @@ struct AppCommands: Commands {
             Button("Scroll-Screenshot (automatisch) …") { ScrollCapture.start(store: store, auto: true) }.keyboardShortcut("4")
             Button("Scroll-Screenshot (selbst scrollen) …") { ScrollCapture.start(store: store, auto: false) }
             Button("Bildschirmvideo …") { store.recordVideo() }.keyboardShortcut("5")
+            Toggle("Video mit Mikrofon", isOn: $videoAudio)
             Divider()
             Picker("Selbstauslöser", selection: $store.timer) {
                 Text("Aus").tag(0)

@@ -26,7 +26,7 @@ Eine native macOS-App mit SwiftUI und AppKit, ohne Xcode-Projekt und ohne Abhän
 - Bereich, Fenster, ganzer Bildschirm, mit Selbstauslöser (3, 5 oder 10 s)
 - **Letzten Bereich erneut aufnehmen** (⇧⌘1): derselbe Ausschnitt wie bei der letzten Bereichsaufnahme, auch nach ⌘⇧4
 - **Scroll-Screenshot:** lange Seiten als ein Bild, automatisch oder selbst scrollend
-- **Bildschirmvideo** (⌘5 oder Menüleiste): Bereich aufziehen oder Leertaste drücken und ein Fenster anklicken, dann läuft die Aufnahme mit sichtbaren Mausklicks und ohne Ton. Stopp über das kleine Fenster neben dem Bereich oder „Videoaufnahme beenden“ in der Menüleiste. Das Video landet als `.mov` im Speicherordner; „Als GIF exportieren“ legt daneben ein GIF ab (10 Bilder/s, höchstens 800 px breit).
+- **Bildschirmvideo** (⌘5 oder Menüleiste): Bereich aufziehen oder Leertaste drücken und ein Fenster anklicken, dann läuft die Aufnahme mit sichtbaren Mausklicks, ohne Ton oder mit „Video mit Mikrofon“ (Menüleiste oder Menü „Aufnahme“) mit Ton vom Mikrofon. Systemton nimmt `screencapture` nicht auf. Stopp über das kleine Fenster neben dem Bereich oder „Videoaufnahme beenden“ in der Menüleiste. Das Video landet als `.mov` im Speicherordner; „Als GIF exportieren“ legt daneben ein GIF ab (10 Bilder/s, höchstens 800 px breit).
 - Globales, einstellbares Tastenkürzel (Standard ⌥⇧4) und Menü in der Menüleiste
 - **Vorschau** nach jeder Aufnahme, auch für ⌘⇧3/4/5: kopieren, bearbeiten, löschen oder herausziehen; wahlweise öffnet sich gleich der Editor
 - Automatisch in die Zwischenablage (abschaltbar)
@@ -116,6 +116,7 @@ Bilder und erkannter Text bleiben auf dem Mac. Die App verbindet sich nur für d
 | Berechtigung | Wofür |
 |---|---|
 | Bildschirmaufnahme | alle Aufnahmen |
+| Mikrofon | nur Bildschirmvideos mit „Video mit Mikrofon“ |
 | Bedienungshilfen | nur der automatisch scrollende Scroll-Screenshot |
 
 Beim ersten Start fragt die App, ob sie zwei Dinge außerhalb der App ändern darf (beide vorab eingeschaltet, nichts passiert ohne „Weiter“):

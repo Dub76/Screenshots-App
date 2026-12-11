@@ -79,7 +79,7 @@ func makeGIF(_ video: URL, fps: Double = 10, maxWidth: CGFloat = 800) async -> U
 }
 
 /// Screen video: the user picks an area or a window (Space), then `screencapture -v` records it with the clicks
-/// shown and without sound until stop(). The menu bar and a small panel beside the area show the running time.
+/// shown, and with microphone sound if "Mit Mikrofon" is on, until stop(). The menu bar and a small panel beside the area show the running time.
 @MainActor final class Recorder: ObservableObject {
     static let shared = Recorder()
     /// Start of the running recording; nil while none runs.
@@ -119,8 +119,10 @@ func makeGIF(_ video: URL, fps: Double = 10, maxWidth: CGFloat = 800) async -> U
         let dest = folder.appendingPathComponent("Bildschirmvideo \(f.string(from: .now)).mov")
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-        // -v video, -k shows the clicks, no -g so no sound is recorded, -x no camera sound
-        p.arguments = ["-v", "-k", "-x", "-R\(Int(r.minX)),\(Int(r.minY)),\(Int(r.width)),\(Int(r.height))", dest.path]
+        // -v video, -k shows the clicks, -g sound from the default microphone (setting "videoAudio", off by default),
+        // -x no camera sound
+        let audio = UserDefaults.standard.bool(forKey: "videoAudio") ? ["-g"] : []
+        p.arguments = ["-v", "-k", "-x"] + audio + ["-R\(Int(r.minX)),\(Int(r.minY)),\(Int(r.width)),\(Int(r.height))", dest.path]
         let pipe = Pipe(), err = Pipe()
         p.standardInput = pipe // kept open: screencapture -v may end at EOF on its input
         p.standardOutput = FileHandle.nullDevice
