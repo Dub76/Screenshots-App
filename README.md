@@ -29,7 +29,7 @@ Eine native macOS-App mit SwiftUI und AppKit, ohne Xcode-Projekt und ohne Abhän
 - **Bildschirmvideo** (⌘5 oder Menüleiste): Bereich aufziehen oder Leertaste drücken und ein Fenster anklicken, dann läuft die Aufnahme mit sichtbaren Mausklicks, ohne Ton oder mit „Video mit Mikrofon“ (Menüleiste oder Menü „Aufnahme“) mit Ton vom Mikrofon. Systemton nimmt `screencapture` nicht auf. Stopp über das kleine Fenster neben dem Bereich oder „Videoaufnahme beenden“ in der Menüleiste. Das Video landet als `.mov` im Speicherordner; „Als GIF exportieren“ legt daneben ein GIF ab (10 Bilder/s, höchstens 800 px breit).
 - Globales, einstellbares Tastenkürzel (Standard ⌥⇧4) und Menü in der Menüleiste
 - **Vorschau** nach jeder Aufnahme, auch für ⌘⇧3/4/5: kopieren, bearbeiten, löschen oder herausziehen; wahlweise öffnet sich gleich der Editor
-- Automatisch in die Zwischenablage (abschaltbar)
+- Automatisch in die Zwischenablage (abschaltbar), auf Wunsch gleich mit Rahmen (Einstellung „Rahmen beim Kopieren“: Verlauf, Abstand, runde Ecken, Schatten; gilt auch für Kopieren in Galerie und Vorschau)
 - **Anheften:** Screenshot als schwebendes Fenster immer im Vordergrund, auf allen Spaces (aus Vorschau, Galerie, Editor oder ⇧⌘P für die letzte Aufnahme). Verschieben durch Ziehen, Größe an den Rändern; Rechtsklick für Deckkraft, Originalgröße, Durchklicken und Kopieren; Esc oder Doppelklick löst es. Durchklicken beenden und alle lösen geht über das Menüleisten-Symbol.
 
 ### 🗂️ Galerie

@@ -304,7 +304,7 @@ func isScreenCapture(_ url: URL) -> Bool {
         // videos go as files, which Finder, Mail and chats take
         let items: [NSPasteboardWriting] = shots.compactMap { s -> NSPasteboardWriting? in
             if isVideo(s.url) { return s.url as NSURL }
-            return NSImage(contentsOf: s.url)
+            return pasteImage(s.url)
         }
         guard !items.isEmpty else { return }
         NSPasteboard.general.clearContents()
@@ -354,9 +354,18 @@ func isScreenCapture(_ url: URL) -> Bool {
 
     func copy(url: URL) {
         if isVideo(url) { copy([Shot(url: url, created: .now, modified: .now)]); return }
-        guard let img = NSImage(contentsOf: url) else { return }
+        guard let img = pasteImage(url) else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.writeObjects([img])
+    }
+
+    /// The picture for the clipboard: framed with the backdrop chosen in Settings ("copyFrame", empty = none).
+    /// Keeps the file's point size, so a Retina shot pastes at the same size as without the frame.
+    private func pasteImage(_ url: URL) -> NSImage? {
+        guard let img = NSImage(contentsOf: url) else { return nil }
+        guard let b = Backdrop(rawValue: UserDefaults.standard.string(forKey: "copyFrame") ?? ""), let cg = loadImage(url) else { return img }
+        let framed = transformed(cg, .frame(b)), k = img.size.width / CGFloat(cg.width)
+        return NSImage(cgImage: framed, size: NSSize(width: CGFloat(framed.width) * k, height: CGFloat(framed.height) * k))
     }
 
     func reveal(_ shots: [Shot]) { NSWorkspace.shared.activateFileViewerSelecting(shots.map(\.url)) }
