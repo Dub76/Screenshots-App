@@ -402,9 +402,9 @@ assert(isVideo(URL(fileURLWithPath: "/x/Bildschirmvideo.MOV")) && !isVideo(URL(f
 assert(durationLabel(7.4) == "0:07" && durationLabel(750) == "12:30" && durationLabel(3903) == "1:05:03" && durationLabel(-1) == "0:00", "duration labels")
 assert(gifSize(CGSize(width: 1600, height: 900)) == CGSize(width: 800, height: 450) && gifSize(CGSize(width: 400, height: 300)) == CGSize(width: 400, height: 300), "gif size")
 let gifURL = FileManager.default.temporaryDirectory.appendingPathComponent("test-\(UUID().uuidString).gif")
-let gw = GIFWriter(url: gifURL, frames: 3, delay: 0.1)!
-for _ in 0..<3 { gw.add(img) }
-assert(gw.finish(), "gif written")
+let gifW = GIFWriter(url: gifURL, frames: 3, delay: 0.1)!
+for _ in 0..<3 { gifW.add(img) }
+assert(gifW.finish(), "gif written")
 let gifSrc = CGImageSourceCreateWithURL(gifURL as CFURL, nil)!
 let gifProps = CGImageSourceCopyPropertiesAtIndex(gifSrc, 1, nil) as! [CFString: Any]
 let gifDelay = (gifProps[kCGImagePropertyGIFDictionary] as! [CFString: Any])[kCGImagePropertyGIFDelayTime] as! Double
