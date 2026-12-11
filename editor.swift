@@ -134,7 +134,8 @@ func saveMarks(_ marks: [Mark], base: CGImage, for url: URL) {
 /// a picture changed later (by another app) is newer than its marks file and opens as it is.
 func loadMarks(for url: URL) -> (base: CGImage, marks: [Mark])? {
     let side = marksURL(url)
-    func modified(_ u: URL) -> Date? { try? u.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate }
+    // FileManager, not URL.resourceValues: a URL keeps its values cached and would miss a change just made
+    func modified(_ u: URL) -> Date? { try? FileManager.default.attributesOfItem(atPath: u.path)[.modificationDate] as? Date }
     guard let saved = modified(side), let changed = modified(url), saved >= changed,
           let data = try? Data(contentsOf: side), let file = try? JSONDecoder().decode(MarkFile.self, from: data),
           let src = CGImageSourceCreateWithData(file.base as CFData, nil), let base = CGImageSourceCreateImageAtIndex(src, 0, nil),
