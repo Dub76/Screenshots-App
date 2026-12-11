@@ -49,6 +49,7 @@ struct SettingsView: View {
     @AppStorage("autoCopy") private var autoCopy = true
     @AppStorage("showPreview") private var showPreview = true
     @AppStorage("editAfterCapture") private var editAfterCapture = false
+    @AppStorage("copyFrame") private var copyFrame = "" // Backdrop raw value, empty = no frame
     @State private var monitor: Any?
     @State private var message = ""
     @State private var pendingDays: Int? // asks before the first cleanup trashes anything
@@ -68,6 +69,14 @@ struct SettingsView: View {
                 Toggle("In die Zwischenablage kopieren", isOn: $autoCopy)
                 Toggle("Direkt im Editor öffnen", isOn: $editAfterCapture)
                 Toggle("Vorschaufenster zeigen", isOn: $showPreview).disabled(editAfterCapture)
+            }
+            Section {
+                Picker("Rahmen beim Kopieren", selection: $copyFrame) {
+                    Text("Ohne").tag("")
+                    ForEach(Backdrop.allCases) { Text($0.rawValue).tag($0.rawValue) }
+                }
+            } footer: {
+                Text("Kopierte Bilder bekommen Abstand, Verlauf, runde Ecken und Schatten, fertig zum Teilen. Die Datei bleibt unverändert.")
             }
             Section("Aufräumen") {
                 Picker("Aufnahmen in den Papierkorb nach", selection: Binding(
