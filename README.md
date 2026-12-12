@@ -76,7 +76,9 @@ Die App ist mit einem eigenen Zertifikat signiert, aber nicht von Apple notarisi
 3. Bei „Screenshots wurde blockiert …“ auf **Dennoch öffnen** klicken. Der Knopf erscheint nur etwa eine Stunde nach dem Startversuch; sonst die App noch einmal öffnen.
 4. Mit dem Anmeldepasswort bestätigen; fragt macOS danach noch einmal, **Öffnen** bzw. **Dennoch öffnen** wählen.
 
-Danach startet die App wie jede andere. Das ist nur beim ersten Start nötig; Updates installiert die App selbst.
+Alternativ im Terminal, nachdem die App in Programme liegt: `xattr -dr com.apple.quarantine /Applications/Screenshots.app` entfernt die Quarantäne-Markierung, die der Browser beim Laden setzt; danach öffnet die App ohne Rückfrage.
+
+Danach startet die App wie jede andere. Das ist nur beim ersten Start nötig: Updates installiert die App selbst, und dabei entfernt Sparkle die Quarantäne-Markierung des neuen Programms. Aus dem Klon gebaute Updates (`git pull`, `./build.sh`) bekommen gar keine.
 
 > [!TIP]
 > Wer prüfen will, dass das DMG unverändert ist: die `.sha256` aus dem Release daneben legen und im Terminal `shasum -a 256 -c Screenshots-<Version>.dmg.sha256` ausführen. Erwartet wird `OK`.
