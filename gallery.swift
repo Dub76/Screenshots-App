@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 import AppKit
 import QuickLookThumbnailing
 import AVFoundation
@@ -70,6 +71,14 @@ struct Cell: View {
     }
 }
 
+/// Display wake, display reconfiguration and day change: the gallery grid is built anew after each.
+private let rebuildGrid = Publishers.MergeMany(
+    NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.screensDidWakeNotification),
+    NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification),
+    NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification),
+    NotificationCenter.default.publisher(for: .NSCalendarDayChanged))
+    .receive(on: DispatchQueue.main)
+
 /// What the menu bar can do with the gallery's selection (see AppCommands).
 struct GalleryActions {
     let count: Int // selected shots
@@ -91,6 +100,7 @@ struct ContentView: View {
     @State private var anchor: URL? // start of a ⇧-click range
     @State private var cursor: URL? // the cell arrow keys move from
     @State private var gridWidth: CGFloat = 0
+    @State private var gridGeneration = 0 // bumped to rebuild the grid, see `rebuildGrid`
     @FocusState private var gridFocused: Bool
     @State private var selectAllMonitor: Any?
     @AppStorage("sortKey") private var sortKey: SortKey = .date
@@ -256,6 +266,11 @@ struct ContentView: View {
                     }
                 }
             }
+            // After a display wake or reconfiguration in a long-running app, the lazy grid kept its cells but stopped
+            // redrawing them: clicks selected, yet no highlight, and double-click (which needs `selected`) did nothing.
+            // A new identity rebuilds all cells. The day change also renames the groups ("Heute" becomes "Gestern").
+            .id(gridGeneration)
+            .onReceive(rebuildGrid) { _ in gridGeneration += 1 }
             .background { GeometryReader { g in Color.clear.onAppear { gridWidth = g.size.width }
                 .onChange(of: g.size.width) { _, w in gridWidth = w } } }
             .padding()
