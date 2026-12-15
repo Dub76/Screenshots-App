@@ -78,7 +78,7 @@ struct SettingsView: View {
                     Text("Nie").tag(0)
                     ForEach([7, 14, 30, 90], id: \.self) { Text("\($0) Tagen").tag($0) }
                 }
-                Text("Nur echte Screenshots und Bildschirmvideos, keine bearbeiteten Kopien, GIFs oder anderen Dateien im Ordner. Prüft stündlich.")
+                Text("Nur echte Screenshots und Bildschirmvideos, keine Favoriten, bearbeiteten Kopien, GIFs oder anderen Dateien im Ordner. Prüft stündlich.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             .confirmationDialog(pendingDays.map { "\(store.expired(days: $0).count) Aufnahmen älter als \($0) Tage jetzt in den Papierkorb legen?" } ?? "",

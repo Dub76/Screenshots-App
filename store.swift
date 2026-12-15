@@ -62,6 +62,8 @@ func isScreenCapture(_ url: URL) -> Bool {
 
     /// Moves expired screenshots to the Trash (recoverable). Silent: runs in the background.
     func cleanup() {
+        guard cleanupDays > 0 else { return }
+        reload() // a favourite tag set in the Finder does not trigger the folder watcher
         let old = expired(days: cleanupDays)
         guard !old.isEmpty else { return }
         for s in old {
@@ -262,6 +264,25 @@ func isScreenCapture(_ url: URL) -> Bool {
         let f = DateFormatter()
         f.dateFormat = "yyyy-MM-dd 'um' HH.mm.ss"
         let target = folder.appendingPathComponent("Screenshot \(f.string(from: .now)).png")
+        // Copy and preview happen in reload() for every new screenshot, this one included.
+        screencapture(flags, to: target) { NSApp.unhide(nil); self.reload() }
+    }
+
+    /// Picks an area (or a window with Space) and copies the text in it; the picture itself is not kept.
+    func captureText() {
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("text-select-\(UUID().uuidString).png")
+        screencapture(["-i", "-x"], to: tmp) {
+            NSApp.unhideWithoutActivation() // the app the user wants to paste into stays in front
+            guard let img = loadImage(tmp) else { return } // cancelled
+            Task {
+                await copyRecognizedText(img, windowScale: windowScale(tmp, imageWidth: img.width))
+                try? FileManager.default.removeItem(at: tmp) // only now: the image is read from the file lazily
+            }
+        }
+    }
+
+    /// Runs screencapture with our windows hidden; `done` runs when it has ended, also after a cancel, and shows them again.
+    private func screencapture(_ flags: [String], to target: URL, done: @escaping @MainActor () -> Void) {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
         p.arguments = flags + (timer > 0 ? ["-T", String(timer)] : []) + [target.path]
@@ -271,10 +292,8 @@ func isScreenCapture(_ url: URL) -> Bool {
             let err = String(data: errPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
             let status = proc.terminationStatus
             DispatchQueue.main.async {
-                NSApp.unhide(nil)
-                self.reload()
+                done()
                 NSLog("screencapture exit \(status): \(err)")
-                // Copy and preview happen in reload() for every new screenshot, this one included.
                 if !FileManager.default.fileExists(atPath: target.path), status != 0 { self.captureFailed(err) } // status 0 without a file = cancelled with Esc
             }
         }
@@ -286,6 +305,7 @@ func isScreenCapture(_ url: URL) -> Bool {
     }
 
     private func captureFailed(_ err: String) {
+        NSApp.activate() // after captureText() another app is in front
         let a = NSAlert()
         a.messageText = "Aufnahme fehlgeschlagen"
         a.informativeText = (err.isEmpty ? "" : err + "\n\n")

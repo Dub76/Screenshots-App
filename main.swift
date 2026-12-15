@@ -45,6 +45,7 @@ struct MenuContent: View {
         Button("Fenster aufnehmen …") { store.capture(["-i", "-w"]) }
         Button("Bildschirm aufnehmen") { store.capture([]) }
         Button("Letzten Bereich erneut aufnehmen") { store.captureLastArea() }.disabled(store.lastArea == nil)
+        Button("Text aus Bereich kopieren …") { store.captureText() }
         Button("Scroll-Screenshot (automatisch) …") { ScrollCapture.start(store: store, auto: true) }
         Button("Scroll-Screenshot (selbst scrollen) …") { ScrollCapture.start(store: store, auto: false) }
         if recorder.since != nil {
@@ -125,6 +126,7 @@ struct AppCommands: Commands {
             Button("Bildschirm aufnehmen") { store.capture([]) }.keyboardShortcut("3")
             Button("Letzten Bereich erneut aufnehmen") { store.captureLastArea() }.keyboardShortcut("1", modifiers: [.command, .shift])
                 .disabled(store.lastArea == nil)
+            Button("Text aus Bereich kopieren …") { store.captureText() }
             Button("Scroll-Screenshot (automatisch) …") { ScrollCapture.start(store: store, auto: true) }.keyboardShortcut("4")
             Button("Scroll-Screenshot (selbst scrollen) …") { ScrollCapture.start(store: store, auto: false) }
             Button("Bildschirmvideo …") { store.recordVideo() }.keyboardShortcut("5")

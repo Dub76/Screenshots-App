@@ -103,9 +103,9 @@ func gridMove(_ counts: [Int], from i: Int, _ dir: GridMove, columns: Int) -> In
 }
 
 /// Screenshots older than `days` (0 = never). Only files `isScreenshot` accepts, so other images
-/// and edited copies in the folder are never touched.
+/// and edited copies in the folder are never touched; favourites stay too.
 func expiredShots(_ shots: [Shot], days: Int, now: Date = .now, isScreenshot: (URL) -> Bool) -> [Shot] {
     guard days > 0 else { return [] }
     let cutoff = now.addingTimeInterval(-Double(days) * 86_400)
-    return shots.filter { $0.created < cutoff && isScreenshot($0.url) }
+    return shots.filter { $0.created < cutoff && !$0.favorite && isScreenshot($0.url) }
 }
