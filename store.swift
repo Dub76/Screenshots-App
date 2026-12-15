@@ -387,10 +387,11 @@ func isScreenCapture(_ url: URL) -> Bool {
     }
 
     /// The picture for the clipboard: framed with the backdrop chosen in Settings ("copyFrame", empty = none).
-    /// Keeps the file's point size, so a Retina shot pastes at the same size as without the frame.
+    /// A picture that got a frame in the editor is copied as it is. Keeps the file's point size, so a Retina shot pastes at the same size as without the frame.
     private func pasteImage(_ url: URL) -> NSImage? {
         guard let img = NSImage(contentsOf: url) else { return nil }
-        guard let b = Backdrop(rawValue: UserDefaults.standard.string(forKey: "copyFrame") ?? ""), let cg = loadImage(url) else { return img }
+        guard let b = Backdrop(rawValue: UserDefaults.standard.string(forKey: "copyFrame") ?? ""), !isFramed(url),
+              let cg = loadImage(url) else { return img }
         let framed = transformed(cg, .frame(b)), k = img.size.width / CGFloat(cg.width)
         return NSImage(cgImage: framed, size: NSSize(width: CGFloat(framed.width) * k, height: CGFloat(framed.height) * k))
     }

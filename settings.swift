@@ -76,7 +76,7 @@ struct SettingsView: View {
                     ForEach(Backdrop.allCases) { Text($0.rawValue).tag($0.rawValue) }
                 }
             } footer: {
-                Text("Kopierte Bilder bekommen Abstand, Verlauf, runde Ecken und Schatten, fertig zum Teilen. Die Datei bleibt unverändert.")
+                Text("Kopierte Bilder bekommen Abstand, Verlauf, runde Ecken und Schatten, fertig zum Teilen. Die Datei bleibt unverändert. Bilder, die im Editor schon einen Rahmen bekommen haben, bekommen keinen zweiten.")
             }
             Section("Aufräumen") {
                 Picker("Aufnahmen in den Papierkorb nach", selection: Binding(
