@@ -1,0 +1,40 @@
+name: CI-Neustart
+
+# Re-runs CI and Release runs whose job never got a macOS runner: GitHub cancels such a job after 15 minutes
+# of waiting with "The job was not acquired by Runner", without any code having run. Real failures and runs
+# cancelled by hand stay as they are, and a run is re-run at most twice (attempts 2 and 3), so nothing loops.
+# workflow_run only fires for this file on the default branch.
+on:
+  workflow_run:
+    workflows: [CI, Release]
+    types: [completed]
+
+permissions:
+  actions: write
+  checks: read
+
+jobs:
+  rerun:
+    if: github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.run_attempt < 3
+    runs-on: ubuntu-latest
+    steps:
+      - name: Nicht gestartete Jobs neu starten
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          api="repos/$GITHUB_REPOSITORY/actions/runs/$RUN"
+          # Jobs of this attempt that did not succeed; skipped jobs depend on others and re-run with them.
+          failed=$(gh api "$api/attempts/$ATTEMPT/jobs?per_page=100" \
+            --jq '.jobs[] | select(.conclusion != "success" and .conclusion != "skipped") | .check_run_url')
+          [[ -n "$failed" ]] || { echo "Keine fehlgeschlagenen Jobs."; exit 0; }
+          # Only if every one of them never got a runner; the annotation is the only sign of that.
+          for url in $failed; do
+            if ! gh api "$url/annotations" --jq '.[].message' | grep -q 'not acquired by Runner'; then
+              echo "Echter Fehler oder von Hand abgebrochen ($url): kein Neustart."
+              exit 0
+            fi
+          done
+          echo "Kein macOS-Runner bekommen: starte Versuch $((ATTEMPT + 1))."
+          gh api -X POST "$api/rerun-failed-jobs"

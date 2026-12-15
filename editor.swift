@@ -4,7 +4,7 @@ import CoreImage
 import UniformTypeIdentifiers
 import Vision
 
-enum Tool: String, CaseIterable, Identifiable {
+enum Tool: String, CaseIterable, Identifiable, Codable {
     case select = "Auswahl", arrow = "Pfeil", line = "Linie", rect = "Rechteck", ellipse = "Ellipse", pen = "Stift", highlight = "Textmarker", text = "Text", counter = "Nummer", magnify = "Lupe", pipette = "Pipette", blur = "Blur", pixelate = "Verpixeln", redact = "Schwärzen", spotlight = "Spotlight", crop = "Zuschneiden"
     var id: Self { self }
     /// Single-key shortcut in the editor (no modifier, like Preview's and Figma's tools).
@@ -81,6 +81,68 @@ struct Mark {
     var text = ""
 }
 
+/// Saved as JSON; the colour as sRGB red, green, blue, opacity.
+extension Mark: Codable {
+    private enum CodingKeys: String, CodingKey { case tool, points, color, width, text }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let rgba = try c.decode([Double].self, forKey: .color), points = try c.decode([CGPoint].self, forKey: .points)
+        guard rgba.count == 4, !points.isEmpty else { // drawing needs a point; a damaged file must not crash the editor
+            throw DecodingError.dataCorruptedError(forKey: .points, in: c, debugDescription: "Mark without points or colour")
+        }
+        self.init(tool: try c.decode(Tool.self, forKey: .tool), points: points,
+                  color: Color(.sRGB, red: rgba[0], green: rgba[1], blue: rgba[2], opacity: rgba[3]),
+                  width: try c.decode(CGFloat.self, forKey: .width), text: try c.decode(String.self, forKey: .text))
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        let ns = NSColor(color).usingColorSpace(.sRGB) ?? .red
+        try c.encode(tool, forKey: .tool)
+        try c.encode(points, forKey: .points)
+        try c.encode([ns.redComponent, ns.greenComponent, ns.blueComponent, ns.alphaComponent].map(Double.init), forKey: .color)
+        try c.encode(width, forKey: .width)
+        try c.encode(text, forKey: .text)
+    }
+}
+
+/// What the editor needs to open a saved picture with its marks still editable: the picture without them (PNG) and the marks.
+private struct MarkFile: Codable {
+    var base: Data
+    var marks: [Mark]
+}
+
+/// Hidden file next to a picture that holds its editable marks (".Bild.png.marks.json"). The gallery skips hidden files.
+func marksURL(_ url: URL) -> URL {
+    url.deletingLastPathComponent().appendingPathComponent(".\(url.lastPathComponent).marks.json")
+}
+
+/// Keeps `marks` on `base` editable for the picture just saved at `url`; without marks an old file goes.
+func saveMarks(_ marks: [Mark], base: CGImage, for url: URL) {
+    let side = marksURL(url), png = NSMutableData()
+    guard !marks.isEmpty, let out = CGImageDestinationCreateWithData(png as CFMutableData, UTType.png.identifier as CFString, 1, nil) else {
+        try? FileManager.default.removeItem(at: side)
+        return
+    }
+    CGImageDestinationAddImage(out, base, nil)
+    guard CGImageDestinationFinalize(out), let data = try? JSONEncoder().encode(MarkFile(base: png as Data, marks: marks)) else { return }
+    try? data.write(to: side, options: .atomic)
+}
+
+/// The picture at `url` without its marks, and the marks, if they were saved with it and still fit:
+/// a picture changed later (by another app) is newer than its marks file and opens as it is.
+func loadMarks(for url: URL) -> (base: CGImage, marks: [Mark])? {
+    let side = marksURL(url)
+    // FileManager, not URL.resourceValues: a URL keeps its values cached and would miss a change just made
+    func modified(_ u: URL) -> Date? { try? FileManager.default.attributesOfItem(atPath: u.path)[.modificationDate] as? Date }
+    guard let saved = modified(side), let changed = modified(url), saved >= changed,
+          let data = try? Data(contentsOf: side), let file = try? JSONDecoder().decode(MarkFile.self, from: data),
+          let src = CGImageSourceCreateWithData(file.base as CFData, nil), let base = CGImageSourceCreateImageAtIndex(src, 0, nil),
+          let shown = loadImage(url), shown.width == base.width, shown.height == base.height else { return nil }
+    return (base, file.marks)
+}
+
 func box(_ a: CGPoint, _ b: CGPoint) -> CGRect {
     CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(a.x - b.x), height: abs(a.y - b.y))
 }
@@ -146,6 +208,31 @@ func bounds(_ m: Mark) -> CGRect {
     let xs = m.points.map(\.x), ys = m.points.map(\.y)
     let minX = xs.min()!, minY = ys.min()! // points is never empty
     return CGRect(x: minX, y: minY, width: xs.max()! - minX, height: ys.max()! - minY).insetBy(dx: -m.width, dy: -m.width)
+}
+
+/// Everything a mark may draw on, rather too large than too small: `bounds` leaves out arrow heads and the highlighter's
+/// width and only estimates text.
+func extent(_ m: Mark) -> CGRect {
+    var r = bounds(m)
+    if m.tool == .text {
+        let font = NSFont.systemFont(ofSize: m.width * 6, weight: .semibold)
+        r = r.union(CGRect(origin: m.points[0], size: (m.text as NSString).size(withAttributes: [.font: font])))
+    }
+    let pad = max(12, m.width * 4)
+    return r.insetBy(dx: -pad, dy: -pad)
+}
+
+/// Splits the marks for a change to the pixels: `baked` ones go into the picture first, `kept` ones stay editable.
+/// A mark is baked if `bake` says so for its extent, or if it lies under a baked one, so the picture looks the same.
+/// Spotlights dim the picture below all marks, so they are baked as soon as any other mark is.
+func splitMarks(_ marks: [Mark], bake: (CGRect) -> Bool) -> (baked: [Mark], kept: [Mark]) {
+    var hit = Set<Int>()
+    for i in marks.indices.reversed() where marks[i].tool != .spotlight {
+        let e = extent(marks[i])
+        if bake(e) || hit.contains(where: { extent(marks[$0]).intersects(e) }) { hit.insert(i) }
+    }
+    func isBaked(_ i: Int) -> Bool { hit.contains(i) || (!hit.isEmpty && marks[i].tool == .spotlight) }
+    return (marks.indices.filter(isBaked).map { marks[$0] }, marks.indices.filter { !isBaked($0) }.map { marks[$0] })
 }
 
 /// Index of the top-most mark under `p`, if any.
@@ -448,6 +535,7 @@ func recognizeCodes(_ img: CGImage) async -> [String] {
     let text = ([await recognizeText(img, windowScale: windowScale)] + (await codes))
         .filter { !$0.isEmpty }.joined(separator: "\n")
     guard !text.isEmpty else {
+        NSApp.activate() // after Store.captureText() another app is in front
         let a = NSAlert()
         a.messageText = "Kein Text gefunden"
         a.runModal()
@@ -474,9 +562,14 @@ func selectionRect(_ url: URL) -> CGRect? {
     return CGRect(x: v[0], y: v[1], width: v[2], height: v[3])
 }
 
-func tagAsScreenCapture(_ url: URL) {
-    guard let data = try? PropertyListSerialization.data(fromPropertyList: true, format: .binary, options: 0) else { return }
-    _ = data.withUnsafeBytes { setxattr(url.path, "com.apple.metadata:kMDItemIsScreenCapture", $0.baseAddress, data.count, 0, 0) }
+/// `type`: what the capture shows, like screencapture's own "selection", "window", "display" (the gallery filters by it).
+func tagAsScreenCapture(_ url: URL, type: String? = nil) {
+    var tags: [(String, Any)] = [("kMDItemIsScreenCapture", true)]
+    if let type { tags.append(("kMDItemScreenCaptureType", type)) }
+    for (key, value) in tags {
+        guard let data = try? PropertyListSerialization.data(fromPropertyList: value, format: .binary, options: 0) else { continue }
+        _ = data.withUnsafeBytes { setxattr(url.path, "com.apple.metadata:" + key, $0.baseAddress, data.count, 0, 0) }
+    }
 }
 
 /// True for a screenshot of one window (screencapture -w / -l, or ⌘⇧4 then Space): macOS tags its type.
@@ -534,6 +627,21 @@ func toolbarHeight(_ img: CGImage) -> Int {
 func loadImage(_ url: URL) -> CGImage? {
     guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
     return CGImageSourceCreateImageAtIndex(src, 0, nil)
+}
+
+/// The resolution stored in the file (144 for a Retina screenshot), nil if it has none.
+func imageDPI(_ url: URL) -> Double? {
+    guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
+          let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any] else { return nil }
+    return props[kCGImagePropertyDPIWidth] as? Double
+}
+
+/// Writes the picture in the format of the file extension. Without `dpi` a Retina picture shows at twice its size.
+func writeImage(_ img: CGImage, to url: URL, dpi: Double?) -> Bool {
+    let type = UTType(filenameExtension: url.pathExtension) ?? .png
+    guard let out = CGImageDestinationCreateWithURL(url as CFURL, type.identifier as CFString, 1, nil) else { return false }
+    CGImageDestinationAddImage(out, img, dpi.map { [kCGImagePropertyDPIWidth: $0, kCGImagePropertyDPIHeight: $0] as CFDictionary })
+    return CGImageDestinationFinalize(out)
 }
 
 /// Draws a round lens at `center` (top-left origin) showing the image under it `zoom` times larger.
@@ -728,7 +836,7 @@ struct EditorView: View {
         }
         .onDisappear { if let keyMonitor { NSEvent.removeMonitor(keyMonitor) } }
         .task {
-            base = loadImage(url)
+            if let saved = loadMarks(for: url) { base = saved.base; marks = saved.marks } else { base = loadImage(url) }
             if let base { width = max(3, CGFloat(base.width) / 400) } // same visual weight on Retina shots
         }
         .onChange(of: dirty) { _, d in onDirty(d) }
@@ -903,7 +1011,7 @@ struct EditorView: View {
                 if tool == .text { finishText(); textAt = v.location; return }
                 if tool == .pipette { pickColor(at: v.location); return }
                 if tool == .counter {
-                    let n = marks.filter { $0.tool == .counter }.count + 1
+                    let n = (marks.filter { $0.tool == .counter }.compactMap { Int($0.text) }.max() ?? 0) + 1 // some may be baked in
                     commit(base, marks + [Mark(tool: .counter, points: [v.location], color: color, width: width, text: "\(n)")])
                     return
                 }
@@ -911,13 +1019,19 @@ struct EditorView: View {
                 let r = box(d.points[0], d.points[d.points.count - 1]).integral
                 switch tool {
                 case .blur, .pixelate, .redact: // baked into the pixels, so nothing is hidden only visually
-                    if r.width > 2, r.height > 2, let flat = render() { commit(obscured(flat, r, tool), []) }
+                    if r.width > 2, r.height > 2 { changePixels(baking: { $0.intersects(r) }) { obscured($0, r, tool) } }
                 case .magnify:
                     let a = d.points[0], b = d.points[d.points.count - 1]
                     let radius = hypot(b.x - a.x, b.y - a.y)
-                    if radius > 5, let flat = render() { commit(magnified(flat, center: a, radius: radius), []) }
+                    let lens = CGRect(x: a.x - radius, y: a.y - radius, width: 2 * radius, height: 2 * radius)
+                    if radius > 5 { changePixels(baking: { $0.intersects(lens) }) { magnified($0, center: a, radius: radius) } }
                 case .crop:
-                    if r.width > 2, r.height > 2, let flat = render(), let c = flat.cropping(to: r) { commit(c, []) }
+                    guard let base else { return }
+                    // a drag may end outside the picture; marks reaching over the edge are baked, so nothing cut off is kept
+                    let c = r.intersection(CGRect(x: 0, y: 0, width: base.width, height: base.height))
+                    if c.width > 2, c.height > 2 {
+                        changePixels(baking: { !c.contains($0) }, offset: c.origin) { $0.cropping(to: c) }
+                    }
                 case .spotlight: // a click without a drag would dim the whole image
                     if r.width > 2, r.height > 2 { commit(base, marks + [d]) }
                 default:
@@ -979,6 +1093,17 @@ struct EditorView: View {
         marks = newMarks
     }
 
+    /// Changes the pixels as one undo step. Marks for which `baking` is true go into the pixels first, so what gets covered
+    /// or cut off is gone from the marks file too; the others stay editable, moved by `offset` (the crop's origin).
+    private func changePixels(baking: (CGRect) -> Bool, offset: CGPoint = .zero, _ change: (CGImage) -> CGImage?) {
+        guard let base else { return }
+        var (baked, kept) = splitMarks(marks, bake: baking)
+        guard let flat = flatten(base, baked), let changed = change(flat) else { return }
+        for i in kept.indices { kept[i].points = kept[i].points.map { CGPoint(x: $0.x - offset.x, y: $0.y - offset.y) } }
+        selected = nil // the indices have changed
+        commit(changed, kept)
+    }
+
     /// Records the state before a change as one undo step.
     private func push(_ b: CGImage, _ m: [Mark], _ name: String) {
         history.append((b, m, name))
@@ -1038,7 +1163,10 @@ struct EditorView: View {
 
     /// Flattens image + marks to one bitmap at the original pixel size.
     private func render() -> CGImage? {
-        guard let base else { return nil }
+        base.flatMap { flatten($0, marks) }
+    }
+
+    private func flatten(_ base: CGImage, _ marks: [Mark]) -> CGImage? {
         let r = ImageRenderer(content: Picture(base: base, marks: marks))
         r.scale = 1
         return r.cgImage
@@ -1056,13 +1184,8 @@ struct EditorView: View {
     }
 
     private func save(to dest: URL) {
-        let type = UTType(filenameExtension: dest.pathExtension) ?? .png
-        guard let img = render(),
-              let out = CGImageDestinationCreateWithURL(dest as CFURL, type.identifier as CFString, 1, nil) else {
-            NSAlert(error: CocoaError(.fileWriteUnknown)).runModal()
-            return
-        }
-        CGImageDestinationAddImage(out, img, nil)
-        if CGImageDestinationFinalize(out) { savedVersion = version } else { NSAlert(error: CocoaError(.fileWriteUnknown)).runModal() }
+        guard let img = render(), writeImage(img, to: dest, dpi: imageDPI(url)) else { NSAlert(error: CocoaError(.fileWriteUnknown)).runModal(); return }
+        if let base { saveMarks(marks, base: base, for: dest) } // after the picture: an older marks file would not count
+        savedVersion = version
     }
 }

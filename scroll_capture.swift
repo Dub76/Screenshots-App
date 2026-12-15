@@ -136,13 +136,12 @@ import ApplicationServices
         let f = DateFormatter()
         f.dateFormat = "yyyy-MM-dd 'um' HH.mm.ss"
         let dest = store.folder.appendingPathComponent("Scroll-Screenshot \(f.string(from: .now)).png")
-        guard let out = CGImageDestinationCreateWithURL(dest as CFURL, "public.png" as CFString, 1, nil) else { return }
-        CGImageDestinationAddImage(out, img, nil)
-        guard CGImageDestinationFinalize(out) else {
+        let scale = (Double(img.width) / Double(Int(rect.width))).rounded() // pixels per point; grabFrame captures whole points
+        guard writeImage(img, to: dest, dpi: 72 * scale) else {
             NSAlert(error: CocoaError(.fileWriteUnknown)).runModal()
             return
         }
-        tagAsScreenCapture(dest) // so the gallery treats it like any screenshot (preview, auto-copy)
+        tagAsScreenCapture(dest, type: "scroll") // so the gallery treats it like any screenshot (preview, auto-copy)
         store.reload()
     }
 

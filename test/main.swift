@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 import ImageIO
 // Checkerboard 200x100: blur top-left 50x50 must change only pixels there.
 let ctx = CGContext(data: nil, width: 200, height: 100, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
@@ -332,6 +333,9 @@ let oldShot = shot("alt", day(1, 11), 1), oldOther = shot("foto", day(1, 11), 1)
 let expired = expiredShots([oldShot, oldOther, fresh], days: 7, now: now) { $0.lastPathComponent != "foto.png" }
 assert(expired.map(\.url.lastPathComponent) == ["alt.png"], "\(expired)")
 assert(expiredShots([oldShot], days: 0, now: now) { _ in true }.isEmpty, "0 days = off")
+var oldFavorite = oldShot
+oldFavorite.favorite = true
+assert(expiredShots([oldFavorite], days: 7, now: now) { _ in true }.isEmpty, "cleanup took a favourite")
 
 // Lens: inside the circle a pixel at distance d from the centre shows what was at d / 2.
 let gw = 200, gh = 100
@@ -377,6 +381,13 @@ ud.setPersistentDomain(["hotkeyLabel": "⌥⇧4"], forName: newID)
 assert(!adoptDefaults(from: oldID, into: newID), "keeps newer settings")
 assert(ud.persistentDomain(forName: newID)?["hotkeyLabel"] as? String == "⌥⇧4", "not overwritten")
 assert(!adoptDefaults(from: oldID, into: oldID), "same identifier")
+
+// Branch guard before an update: switch back to main only from a clean named branch.
+assert(cloneState(head: "main\n", status: "") == .onMain, "on main")
+assert(cloneState(head: "main\n", status: " M store.swift\n") == .onMain, "on main: pull decides")
+assert(cloneState(head: "claude/test\n", status: "") == .branch("claude/test"), "clean test branch")
+assert(cloneState(head: "claude/test\n", status: " M store.swift\n") == .dirty("claude/test"), "changes stay")
+assert(cloneState(head: "HEAD\n", status: "") == .detached, "detached HEAD")
 ud.removePersistentDomain(forName: oldID); ud.removePersistentDomain(forName: newID)
 assert(changeList(["a", "b", "c"], limit: 2) == "• a\n• b\n… und 1 weitere", "list capped at the limit")
 
@@ -411,4 +422,65 @@ let gifDelay = (gifProps[kCGImagePropertyGIFDictionary] as! [CFString: Any])[kCG
 assert(CGImageSourceGetCount(gifSrc) == 3 && abs(gifDelay - 0.1) < 0.01, "gif frames and delay")
 try? FileManager.default.removeItem(at: gifURL)
 assert(GIFWriter(url: gifURL, frames: 0, delay: 0.1) == nil, "no empty gif")
+// Gallery filter: kind from the capture tags, favourites
+assert(shotKind(name: "a.mov", video: true, capture: true, captureType: nil) == .video, "video")
+assert(shotKind(name: "a bearbeitet.png", video: false, capture: false, captureType: nil) == .edited, "edited copy")
+assert(shotKind(name: "a.png", video: false, capture: true, captureType: "window") == .window, "window")
+assert(shotKind(name: "a.png", video: false, capture: true, captureType: "display") == .display, "display")
+assert(shotKind(name: "a.png", video: false, capture: true, captureType: "selection") == .selection, "selection")
+assert(shotKind(name: "x.png", video: false, capture: true, captureType: "scroll") == .scroll, "scroll by tag")
+assert(shotKind(name: "Scroll-Screenshot 2026-12-01.png", video: false, capture: true, captureType: nil) == .scroll, "older scroll by name")
+var kinds = all
+kinds[0].kind = .window; kinds[0].favorite = true; kinds[1].kind = .window
+assert(filterShots(kinds, kind: nil, favoritesOnly: false).count == 4, "no filter")
+assert(filterShots(kinds, kind: .window, favoritesOnly: false).map(\.url.lastPathComponent) == ["b10.png", "a9.png"], "by kind")
+assert(filterShots(kinds, kind: nil, favoritesOnly: true).map(\.url.lastPathComponent) == ["b10.png"], "favourites")
+assert(filterShots(kinds, kind: .edited, favoritesOnly: true).isEmpty, "kind and favourites")
+
+// Editable marks: JSON round trip, and the hidden file next to a saved picture
+let markIn = [Mark(tool: .arrow, points: [CGPoint(x: 1, y: 2), CGPoint(x: 30, y: 40)], color: Color(.sRGB, red: 1, green: 0.5, blue: 0, opacity: 1), width: 4),
+              Mark(tool: .text, points: [CGPoint(x: 5, y: 6)], color: .blue, width: 3, text: "Hallo")]
+let markOut = try! JSONDecoder().decode([Mark].self, from: JSONEncoder().encode(markIn))
+assert(markOut.map(\.tool) == [.arrow, .text] && markOut.map(\.points) == markIn.map(\.points) && markOut[1].text == "Hallo" && markOut[0].width == 4, "marks round trip")
+let orange = NSColor(markOut[0].color).usingColorSpace(.sRGB)!
+assert(abs(orange.redComponent - 1) < 0.01 && abs(orange.greenComponent - 0.5) < 0.01 && orange.blueComponent < 0.01, "colour round trip")
+assert((try? JSONDecoder().decode(Mark.self, from: Data(#"{"tool":"pen","points":[],"color":[1,0,0,1],"width":2,"text":""}"#.utf8))) == nil, "mark without points refused")
+let markDir = FileManager.default.temporaryDirectory.appendingPathComponent("marks-\(UUID().uuidString)")
+try! FileManager.default.createDirectory(at: markDir, withIntermediateDirectories: true)
+let saved = markDir.appendingPathComponent("Bild bearbeitet.png")
+assert(marksURL(saved).lastPathComponent == ".Bild bearbeitet.png.marks.json", "hidden marks file")
+func writePNG(_ i: CGImage, _ u: URL) { let d = CGImageDestinationCreateWithURL(u as CFURL, "public.png" as CFString, 1, nil)!; CGImageDestinationAddImage(d, i, nil); assert(CGImageDestinationFinalize(d)) }
+writePNG(img, saved)
+assert(loadMarks(for: saved) == nil, "no marks file")
+saveMarks(markIn, base: img, for: saved)
+let reopened = loadMarks(for: saved)
+assert(reopened?.marks.count == 2 && reopened?.base.width == img.width && pixel(reopened!.base, x: 1, y: 0)?.r == pixel(img, x: 1, y: 0)?.r && pixel(reopened!.base, x: 0, y: 0)?.r == pixel(img, x: 0, y: 0)?.r, "marks and base back")
+try! FileManager.default.setAttributes([.modificationDate: Date.now.addingTimeInterval(60)], ofItemAtPath: saved.path)
+assert(loadMarks(for: saved) == nil, "picture changed after its marks: opens as it is")
+saveMarks([], base: img, for: saved)
+assert(!FileManager.default.fileExists(atPath: marksURL(saved).path), "no marks: no file")
+// Resolution survives saving, so a Retina picture keeps its size in points.
+let retina = markDir.appendingPathComponent("retina.png"), plain = markDir.appendingPathComponent("plain.png")
+assert(writeImage(img, to: retina, dpi: 144) && abs(imageDPI(retina)! - 144) < 0.1, "dpi lost")
+assert(abs(NSImage(contentsOf: retina)!.size.width - 100) < 0.1, "200 px at 144 dpi are 100 pt")
+assert(writeImage(img, to: plain, dpi: nil) && imageDPI(plain) == nil, "dpi made up")
+try? FileManager.default.removeItem(at: markDir)
+
+// Redacting bakes only the marks it touches (and those below them); covered text must not stay in the marks file.
+func mark(_ t: Tool, _ x: CGFloat, _ y: CGFloat, _ x2: CGFloat, _ y2: CGFloat, text: String = "") -> Mark {
+    Mark(tool: t, points: [CGPoint(x: x, y: y), CGPoint(x: x2, y: y2)], color: .red, width: 4, text: text)
+}
+let secretArea = CGRect(x: 100, y: 100, width: 100, height: 50)
+let far = mark(.arrow, 400, 400, 500, 450), secret = mark(.text, 120, 110, 120, 110, text: "Geheim")
+let below = mark(.rect, 160, 120, 300, 300), belowThat = mark(.line, 290, 290, 350, 330)
+let spot = mark(.spotlight, 600, 600, 700, 700)
+var split = splitMarks([far, belowThat, below, secret, spot]) { $0.intersects(secretArea) }
+assert(split.kept.map(\.tool) == [.arrow], "kept \(split.kept.map(\.tool))")
+assert(split.baked.map(\.tool) == [.line, .rect, .text, .spotlight], "baked \(split.baked.map(\.tool))")
+split = splitMarks([far, spot]) { $0.intersects(secretArea) }
+assert(split.baked.isEmpty && split.kept.count == 2, "nothing touched: all stay editable")
+// wide letters reach further than the estimate in bounds(); an arrow head and the highlighter are wider than the line
+let wide = mark(.text, 0, 110, 0, 110, text: "WWWWWWWW")
+assert(extent(wide).maxX >= ("WWWWWWWW" as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 24, weight: .semibold)]).width, "text extent too small")
+assert(extent(mark(.highlight, 0, 50, 100, 50)).maxY >= 60, "highlighter extent too small")
 print("OK")

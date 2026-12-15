@@ -34,23 +34,25 @@ Eine native macOS-App mit SwiftUI und AppKit, ohne Xcode-Projekt und ohne Abhän
 
 ### 🗂️ Galerie
 - Gruppen nach Tag, sortiert nach Datum, Name oder Größe
+- **Filter** nach Art (Bereich, Fenster, Bildschirm, Scroll-Screenshot, Video, bearbeitet) und nach **Favoriten** (Rechtsklick „Als Favorit markieren“ setzt das Finder-Tag „Favorit“)
 - Mehrfachauswahl, Drag & Drop, ganz per Tastatur und VoiceOver bedienbar
 - Papierkorb mit Rückgängig
 - **Suche nach Name und nach Text im Bild:** Die App erkennt den Text aller Screenshots im Hintergrund (Cache unter `~/Library/Caches/local.screenshots`)
 - Videos mit Dauer im Vorschaubild; Doppelklick spielt sie ab
-- **Aufräumen:** Screenshots und Bildschirmvideos nach 7 bis 90 Tagen automatisch in den Papierkorb
+- **Aufräumen:** Screenshots und Bildschirmvideos nach 7 bis 90 Tagen automatisch in den Papierkorb, Favoriten bleiben
 
 ### ✏️ Editor
 - Eigenes Fenster, die Galerie bleibt daneben sichtbar
 - Pfeil, Linie, Rechteck, Ellipse, Stift, Textmarker, Text, Nummer, Lupe, Blur, Verpixeln, Schwärzen, Spotlight, Zuschneiden
 - Spotlight dunkelt alles außerhalb des Rahmens ab; die Pipette kopiert die Farbe unter dem Zeiger als Hex-Wert und übernimmt sie als Zeichenfarbe
-- Markierungen bleiben bearbeitbar; Text wird direkt im Bild getippt
+- Markierungen bleiben bearbeitbar, auch nach dem Sichern: Die App legt sie in einer versteckten Begleitdatei neben das Bild (`.Name.png.marks.json`). Beim nächsten Öffnen im Editor lassen sie sich wieder verschieben, ändern oder löschen. Wird das Bild später in einer anderen App geändert, öffnet es ohne die alten Markierungen. Blur, Verpixeln, Schwärzen, Lupe und Zuschneiden übernehmen nur die Markierungen fest ins Bild, die sie berühren, abschneiden oder die unter solchen liegen (ein Spotlight dann mit); Drehen, Spiegeln, Verkleinern und Rahmen übernehmen alle. Text wird direkt im Bild getippt
 - Menü **Bild:** drehen, spiegeln, verkleinern (75, 50, 25 %) und **Rahmen** mit Farbverlauf, runden Ecken und Schatten, fertig zum Teilen
 - Blur, Verpixeln und Schwärzen gehen in die Pixel: Verdecktes ist danach wirklich weg
 - Rückgängig und Wiederholen, Rückfrage vor dem Verwerfen ungesicherter Änderungen
 
 ### 🔍 Texterkennung (OCR)
 - Mit Apple Vision, komplett auf dem Gerät
+- **Text aus Bereich kopieren** (Menüleiste oder Menü „Aufnahme“): Bereich aufziehen, der Text liegt in der Zwischenablage, ohne dass ein Bild gespeichert wird
 - Liest Spalten, Tabellen (als Tab-getrennte Zeilen), Seitenleisten und lange Scroll-Screenshots in der richtigen Reihenfolge
 - Lässt die Symbolleiste von Fenster-Screenshots weg und liest QR-Codes und Barcodes mit
 
@@ -75,7 +77,9 @@ Die App ist mit einem eigenen Zertifikat signiert, aber nicht von Apple notarisi
 3. Bei „Screenshots wurde blockiert …“ auf **Dennoch öffnen** klicken. Der Knopf erscheint nur etwa eine Stunde nach dem Startversuch; sonst die App noch einmal öffnen.
 4. Mit dem Anmeldepasswort bestätigen; fragt macOS danach noch einmal, **Öffnen** bzw. **Dennoch öffnen** wählen.
 
-Danach startet die App wie jede andere. Das ist nur beim ersten Start nötig; Updates installiert die App selbst.
+Alternativ im Terminal, nachdem die App in Programme liegt: `xattr -dr com.apple.quarantine /Applications/Screenshots.app` entfernt die Quarantäne-Markierung, die der Browser beim Laden setzt; danach öffnet die App ohne Rückfrage.
+
+Danach startet die App wie jede andere. Das ist nur beim ersten Start nötig: Updates installiert die App selbst, und dabei entfernt Sparkle die Quarantäne-Markierung des neuen Programms. Aus dem Klon gebaute Updates (`git pull`, `./build.sh`) bekommen gar keine.
 
 > [!TIP]
 > Wer prüfen will, dass das DMG unverändert ist: die `.sha256` aus dem Release daneben legen und im Terminal `shasum -a 256 -c Screenshots-<Version>.dmg.sha256` ausführen. Erwartet wird `OK`.
@@ -89,7 +93,7 @@ Was die App beim ersten Start sonst fragt, steht unter [Datenschutz und Berechti
 
 ### Updates
 
-Die App sucht einmal täglich nach einer neuen Version und fragt vor dem Installieren; von Hand über **Nach Updates suchen** im Menü in der Menüleiste. Die Freigaben bleiben bei Updates erhalten.
+Die App sucht einmal täglich nach einer neuen Version und fragt vor dem Installieren; von Hand über **Nach Updates suchen** im Menü in der Menüleiste oder im App-Menü „Screenshots“. Die Freigaben bleiben bei Updates erhalten.
 
 ### Deinstallieren
 
@@ -143,7 +147,7 @@ Signiert wird mit dem eigenen Zertifikat „Screenshots Signing“, sonst mit de
 
 `SPARKLE=1 APP=<Pfad> ./build.sh` baut die App für ein DMG: Sie aktualisiert sich dann nicht aus dem Klon, sondern über [Sparkle](https://sparkle-project.org) und den Appcast der GitHub-Releases (`releases/latest/download/appcast.xml`). Sparkle lädt `tools/fetch_sparkle.sh` in einer festen Version nach `vendor/` (nicht im Repo) und prüft die Prüfsumme. Updates signiert ein EdDSA-Schlüssel; der private liegt im Schlüsselbund (Konto `screenshots-app`), eine Sicherung gehört wie das Zertifikat in den Passwort-Manager. Der normale Build und die Tests brauchen Sparkle nicht.
 
-Aus einem Klon gebaut, aktualisiert sich die App nicht über Sparkle, sondern aus dem Klon: Der Update-Check vergleicht einmal täglich mit den Commits auf `main` und macht nach Bestätigung `git pull --ff-only` und `./build.sh` (nur wenn das Repo auf `main` steht).
+Aus einem Klon gebaut, aktualisiert sich die App nicht über Sparkle, sondern aus dem Klon: Der Update-Check vergleicht einmal täglich mit den Commits auf `main` und macht nach Bestätigung `git pull --ff-only` und `./build.sh`. Steht der Klon auf einem anderen Branch (etwa nach dem Test eines Pull Requests), bietet die App an, zuerst zurück zu `main` zu wechseln; der Branch bleibt erhalten. Mit nicht gesicherten Änderungen oder ohne Branch wechselt sie nicht.
 
 ### Release veröffentlichen
 
@@ -181,7 +185,7 @@ In `dist/<Version>/` liegen das Universal-DMG (Apple Silicon und Intel, mit Verk
 swiftc -swift-version 5 test/main.swift editor.swift gallery_model.swift stitch.swift update.swift pin.swift video.swift -o /tmp/screenshots-test && /tmp/screenshots-test
 ```
 
-Gibt `OK` aus. Die Tests prüfen unter anderem Blur, Verpixeln, Schwärzen, Lupe, Linie, Spotlight, Pipette, Sortierung, Tastaturnavigation, Zusammensetzen von Scroll-Screenshots, GIF-Export, Aufräumen und die OCR samt Lesereihenfolge an gerenderten Bildern und einem echten Safari-Screenshot (`test/fixtures`). Die CI führt sie bei jedem Pull Request aus.
+Gibt `OK` aus. Die Tests prüfen unter anderem Blur, Verpixeln, Schwärzen, Lupe, Linie, Spotlight, Pipette, gesicherte Markierungen, Galerie-Filter, Sortierung, Tastaturnavigation, Zusammensetzen von Scroll-Screenshots, GIF-Export, Aufräumen und die OCR samt Lesereihenfolge an gerenderten Bildern und einem echten Safari-Screenshot (`test/fixtures`). Die CI führt sie bei jedem Pull Request aus.
 
 Das Icon entsteht aus `Icon/AppIcon.icon`; `tools/make_icon.sh` erzeugt daraus `Resources/`.
 

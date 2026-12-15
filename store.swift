@@ -62,11 +62,14 @@ func isScreenCapture(_ url: URL) -> Bool {
 
     /// Moves expired screenshots to the Trash (recoverable). Silent: runs in the background.
     func cleanup() {
+        guard cleanupDays > 0 else { return }
+        reload() // a favourite tag set in the Finder does not trigger the folder watcher
         let old = expired(days: cleanupDays)
         guard !old.isEmpty else { return }
         for s in old {
             do { try FileManager.default.trashItem(at: s.url, resultingItemURL: nil) }
-            catch { NSLog("Cleanup could not trash \(s.url.lastPathComponent): \(error)") }
+            catch { NSLog("Cleanup could not trash \(s.url.lastPathComponent): \(error)"); continue }
+            try? FileManager.default.trashItem(at: marksURL(s.url), resultingItemURL: nil) // an overwritten original's marks
         }
         NSLog("Cleanup moved \(old.count) screenshot(s) older than \(cleanupDays) days to the Trash")
         reload()
@@ -147,14 +150,17 @@ func isScreenCapture(_ url: URL) -> Bool {
     }
 
     func reload() {
-        let keys: [URLResourceKey] = [.creationDateKey, .contentModificationDateKey, .fileSizeKey]
+        let keys: [URLResourceKey] = [.creationDateKey, .contentModificationDateKey, .fileSizeKey, .tagNamesKey]
         let urls = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: keys, options: .skipsHiddenFiles)) ?? []
         shots = urls
             .filter { imageExts.contains($0.pathExtension.lowercased()) || isVideo($0) }
             .map { url in
                 let v = try? url.resourceValues(forKeys: Set(keys))
                 return Shot(url: url, created: v?.creationDate ?? .distantPast, modified: v?.contentModificationDate ?? .distantPast,
-                            size: v?.fileSize ?? 0)
+                            size: v?.fileSize ?? 0,
+                            kind: shotKind(name: url.lastPathComponent, video: isVideo(url), capture: isScreenCapture(url),
+                                           captureType: captureTag(url, "kMDItemScreenCaptureType") as? String),
+                            favorite: v?.tagNames?.contains(favoriteTag) ?? false)
             }
             .sorted { $0.created > $1.created }
         // New, just-created files: a screenshot from the app or from Cmd+Shift+3/4/5. Renames keep their old date.
@@ -258,6 +264,25 @@ func isScreenCapture(_ url: URL) -> Bool {
         let f = DateFormatter()
         f.dateFormat = "yyyy-MM-dd 'um' HH.mm.ss"
         let target = folder.appendingPathComponent("Screenshot \(f.string(from: .now)).png")
+        // Copy and preview happen in reload() for every new screenshot, this one included.
+        screencapture(flags, to: target) { NSApp.unhide(nil); self.reload() }
+    }
+
+    /// Picks an area (or a window with Space) and copies the text in it; the picture itself is not kept.
+    func captureText() {
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("text-select-\(UUID().uuidString).png")
+        screencapture(["-i", "-x"], to: tmp) {
+            NSApp.unhideWithoutActivation() // the app the user wants to paste into stays in front
+            guard let img = loadImage(tmp) else { return } // cancelled
+            Task {
+                await copyRecognizedText(img, windowScale: windowScale(tmp, imageWidth: img.width))
+                try? FileManager.default.removeItem(at: tmp) // only now: the image is read from the file lazily
+            }
+        }
+    }
+
+    /// Runs screencapture with our windows hidden; `done` runs when it has ended, also after a cancel, and shows them again.
+    private func screencapture(_ flags: [String], to target: URL, done: @escaping @MainActor () -> Void) {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
         p.arguments = flags + (timer > 0 ? ["-T", String(timer)] : []) + [target.path]
@@ -267,10 +292,8 @@ func isScreenCapture(_ url: URL) -> Bool {
             let err = String(data: errPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
             let status = proc.terminationStatus
             DispatchQueue.main.async {
-                NSApp.unhide(nil)
-                self.reload()
+                done()
                 NSLog("screencapture exit \(status): \(err)")
-                // Copy and preview happen in reload() for every new screenshot, this one included.
                 if !FileManager.default.fileExists(atPath: target.path), status != 0 { self.captureFailed(err) } // status 0 without a file = cancelled with Esc
             }
         }
@@ -282,6 +305,7 @@ func isScreenCapture(_ url: URL) -> Bool {
     }
 
     private func captureFailed(_ err: String) {
+        NSApp.activate() // after captureText() another app is in front
         let a = NSAlert()
         a.messageText = "Aufnahme fehlgeschlagen"
         a.informativeText = (err.isEmpty ? "" : err + "\n\n")
@@ -324,7 +348,10 @@ func isScreenCapture(_ url: URL) -> Bool {
             let dest = dir.appendingPathComponent(s.url.lastPathComponent)
             do {
                 if move { try FileManager.default.moveItem(at: s.url, to: dest) } else { try FileManager.default.copyItem(at: s.url, to: dest) }
-            } catch { failed.append(s.url.lastPathComponent) }
+            } catch { failed.append(s.url.lastPathComponent); continue }
+            // the hidden marks file goes along, so the picture stays editable there
+            let (from, to) = (marksURL(s.url), marksURL(dest))
+            if move { try? FileManager.default.moveItem(at: from, to: to) } else { try? FileManager.default.copyItem(at: from, to: to) }
         }
         reload()
         if !failed.isEmpty {
@@ -380,7 +407,8 @@ func isScreenCapture(_ url: URL) -> Bool {
     /// Moves files to the Trash. Undo puts them back, Redo trashes them again.
     private func trash(urls: [URL]) {
         var moved: [(from: URL, to: URL)] = []
-        for u in urls {
+        // hidden marks files go too (and come back with Undo)
+        for u in urls + urls.map(marksURL).filter({ FileManager.default.fileExists(atPath: $0.path) }) {
             var result: NSURL?
             do {
                 try FileManager.default.trashItem(at: u, resultingItemURL: &result)
@@ -390,7 +418,8 @@ func isScreenCapture(_ url: URL) -> Bool {
         reload()
         guard !moved.isEmpty, let undo else { return }
         undo.registerUndo(withTarget: self) { s in MainActor.assumeIsolated { s.restore(moved) } }
-        undo.setActionName(moved.count == 1 ? "In den Papierkorb legen" : "\(moved.count) Bilder in den Papierkorb legen")
+        let n = moved.filter { urls.contains($0.from) }.count
+        undo.setActionName(n == 1 ? "In den Papierkorb legen" : "\(n) Bilder in den Papierkorb legen")
     }
 
     /// Undo of trash(urls:): back to the old place; moveItem never overwrites a file that is there now.
@@ -401,9 +430,10 @@ func isScreenCapture(_ url: URL) -> Bool {
         }
         known?.formUnion(back) // a restored file is not a new capture: no preview, no copy
         reload()
-        guard !back.isEmpty, let undo else { return }
-        undo.registerUndo(withTarget: self) { s in MainActor.assumeIsolated { s.trash(urls: back) } } // Redo
-        undo.setActionName(back.count == 1 ? "In den Papierkorb legen" : "\(back.count) Bilder in den Papierkorb legen")
+        let pictures = back.filter { !$0.lastPathComponent.hasPrefix(".") } // without the marks files, trash(urls:) adds them again
+        guard !pictures.isEmpty, let undo else { return }
+        undo.registerUndo(withTarget: self) { s in MainActor.assumeIsolated { s.trash(urls: pictures) } } // Redo
+        undo.setActionName(pictures.count == 1 ? "In den Papierkorb legen" : "\(pictures.count) Bilder in den Papierkorb legen")
     }
 
     func rename(_ s: Shot, to name: String) {
@@ -411,8 +441,22 @@ func isScreenCapture(_ url: URL) -> Bool {
         guard !clean.isEmpty else { return }
         let dest = s.url.deletingLastPathComponent().appendingPathComponent(clean).appendingPathExtension(s.url.pathExtension)
         // moveItem refuses to overwrite an existing file, so no data loss.
-        do { try FileManager.default.moveItem(at: s.url, to: dest) } catch { fail(error) }
+        do {
+            try FileManager.default.moveItem(at: s.url, to: dest)
+            try? FileManager.default.moveItem(at: marksURL(s.url), to: marksURL(dest))
+        } catch { fail(error) }
         reload()
+    }
+
+    /// Adds or removes the Finder tag `favoriteTag` (shown in the Finder too, and kept when files move).
+    func setFavorite(_ shots: [Shot], _ on: Bool) {
+        for s in shots {
+            var tags = (try? s.url.resourceValues(forKeys: [.tagNamesKey]).tagNames) ?? []
+            tags.removeAll { $0 == favoriteTag }
+            if on { tags.append(favoriteTag) }
+            do { try (s.url as NSURL).setResourceValue(tags, forKey: .tagNamesKey) } catch { fail(error); break }
+        }
+        reload() // a tag changes no file content, so the folder watcher may not notice
     }
 
     private func fail(_ error: Error) { NSAlert(error: error).runModal() }
