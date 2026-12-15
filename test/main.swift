@@ -464,6 +464,14 @@ let retina = markDir.appendingPathComponent("retina.png"), plain = markDir.appen
 assert(writeImage(img, to: retina, dpi: 144) && abs(imageDPI(retina)! - 144) < 0.1, "dpi lost")
 assert(abs(NSImage(contentsOf: retina)!.size.width - 100) < 0.1, "200 px at 144 dpi are 100 pt")
 assert(writeImage(img, to: plain, dpi: nil) && imageDPI(plain) == nil, "dpi made up")
+// The frame tag, which keeps "Rahmen beim Kopieren" from adding a second frame, follows a renamed or copied file.
+assert(!isFramed(plain), "framed without a tag")
+setFramed(plain, true)
+let plainCopy = markDir.appendingPathComponent("copy.png")
+try! FileManager.default.copyItem(at: plain, to: plainCopy)
+assert(isFramed(plain) && isFramed(plainCopy), "frame tag lost")
+setFramed(plain, false)
+assert(!isFramed(plain), "frame tag not removed")
 try? FileManager.default.removeItem(at: markDir)
 
 // Redacting bakes only the marks it touches (and those below them); covered text must not stay in the marks file.

@@ -572,6 +572,15 @@ func tagAsScreenCapture(_ url: URL, type: String? = nil) {
     }
 }
 
+private let framedTag = "io.github.dub76.screenshots.framed"
+
+/// True for a picture saved with a frame from the editor: "Rahmen beim Kopieren" must not add a second one.
+func isFramed(_ url: URL) -> Bool { getxattr(url.path, framedTag, nil, 0, 0, 0) >= 0 }
+
+func setFramed(_ url: URL, _ on: Bool) {
+    if on { setxattr(url.path, framedTag, "1", 1, 0, 0) } else { removexattr(url.path, framedTag, 0) }
+}
+
 /// True for a screenshot of one window (screencapture -w / -l, or ⌘⇧4 then Space): macOS tags its type.
 func isWindowCapture(_ url: URL) -> Bool {
     captureTag(url, "kMDItemScreenCaptureType") as? String == "window"
@@ -813,6 +822,7 @@ struct EditorView: View {
     @State private var confirmClose = false
     @State private var base: CGImage?
     @State private var marks: [Mark] = []
+    @State private var openedFramed = false // the file already had a frame when it was opened
     @State private var draft: Mark?
     @State private var history: [(CGImage, [Mark], String)] = [] // state before a change, and the change's name
     @State private var future: [(CGImage, [Mark], String)] = [] // for redo; a new change drops it
@@ -836,6 +846,7 @@ struct EditorView: View {
         }
         .onDisappear { if let keyMonitor { NSEvent.removeMonitor(keyMonitor) } }
         .task {
+            openedFramed = isFramed(url)
             if let saved = loadMarks(for: url) { base = saved.base; marks = saved.marks } else { base = loadImage(url) }
             if let base { width = max(3, CGFloat(base.width) / 400) } // same visual weight on Retina shots
         }
@@ -1185,6 +1196,7 @@ struct EditorView: View {
 
     private func save(to dest: URL) {
         guard let img = render(), writeImage(img, to: dest, dpi: imageDPI(url)) else { NSAlert(error: CocoaError(.fileWriteUnknown)).runModal(); return }
+        setFramed(dest, openedFramed || history.contains { h in Backdrop.allCases.contains { ImageOp.frame($0).name == h.2 } })
         if let base { saveMarks(marks, base: base, for: dest) } // after the picture: an older marks file would not count
         savedVersion = version
     }
