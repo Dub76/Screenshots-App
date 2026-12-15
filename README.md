@@ -39,19 +39,20 @@ Eine native macOS-App mit SwiftUI und AppKit, ohne Xcode-Projekt und ohne Abhän
 - Papierkorb mit Rückgängig
 - **Suche nach Name und nach Text im Bild:** Die App erkennt den Text aller Screenshots im Hintergrund (Cache unter `~/Library/Caches/local.screenshots`)
 - Videos mit Dauer im Vorschaubild; Doppelklick spielt sie ab
-- **Aufräumen:** Screenshots und Bildschirmvideos nach 7 bis 90 Tagen automatisch in den Papierkorb
+- **Aufräumen:** Screenshots und Bildschirmvideos nach 7 bis 90 Tagen automatisch in den Papierkorb, Favoriten bleiben
 
 ### ✏️ Editor
 - Eigenes Fenster, die Galerie bleibt daneben sichtbar
 - Pfeil, Linie, Rechteck, Ellipse, Stift, Textmarker, Text, Nummer, Lupe, Blur, Verpixeln, Schwärzen, Spotlight, Zuschneiden
 - Spotlight dunkelt alles außerhalb des Rahmens ab; die Pipette kopiert die Farbe unter dem Zeiger als Hex-Wert und übernimmt sie als Zeichenfarbe
-- Markierungen bleiben bearbeitbar, auch nach dem Sichern: Die App legt sie in einer versteckten Begleitdatei neben das Bild (`.Name.png.marks.json`). Beim nächsten Öffnen im Editor lassen sie sich wieder verschieben, ändern oder löschen. Wird das Bild später in einer anderen App geändert, öffnet es ohne die alten Markierungen. Text wird direkt im Bild getippt
+- Markierungen bleiben bearbeitbar, auch nach dem Sichern: Die App legt sie in einer versteckten Begleitdatei neben das Bild (`.Name.png.marks.json`). Beim nächsten Öffnen im Editor lassen sie sich wieder verschieben, ändern oder löschen. Wird das Bild später in einer anderen App geändert, öffnet es ohne die alten Markierungen. Blur, Verpixeln, Schwärzen, Lupe und Zuschneiden übernehmen nur die Markierungen fest ins Bild, die sie berühren, abschneiden oder die unter solchen liegen (ein Spotlight dann mit); Drehen, Spiegeln, Verkleinern und Rahmen übernehmen alle. Text wird direkt im Bild getippt
 - Menü **Bild:** drehen, spiegeln, verkleinern (75, 50, 25 %) und **Rahmen** mit Farbverlauf, runden Ecken und Schatten, fertig zum Teilen
 - Blur, Verpixeln und Schwärzen gehen in die Pixel: Verdecktes ist danach wirklich weg
 - Rückgängig und Wiederholen, Rückfrage vor dem Verwerfen ungesicherter Änderungen
 
 ### 🔍 Texterkennung (OCR)
 - Mit Apple Vision, komplett auf dem Gerät
+- **Text aus Bereich kopieren** (Menüleiste oder Menü „Aufnahme“): Bereich aufziehen, der Text liegt in der Zwischenablage, ohne dass ein Bild gespeichert wird
 - Liest Spalten, Tabellen (als Tab-getrennte Zeilen), Seitenleisten und lange Scroll-Screenshots in der richtigen Reihenfolge
 - Lässt die Symbolleiste von Fenster-Screenshots weg und liest QR-Codes und Barcodes mit
 

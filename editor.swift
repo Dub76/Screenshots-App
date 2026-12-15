@@ -210,6 +210,31 @@ func bounds(_ m: Mark) -> CGRect {
     return CGRect(x: minX, y: minY, width: xs.max()! - minX, height: ys.max()! - minY).insetBy(dx: -m.width, dy: -m.width)
 }
 
+/// Everything a mark may draw on, rather too large than too small: `bounds` leaves out arrow heads and the highlighter's
+/// width and only estimates text.
+func extent(_ m: Mark) -> CGRect {
+    var r = bounds(m)
+    if m.tool == .text {
+        let font = NSFont.systemFont(ofSize: m.width * 6, weight: .semibold)
+        r = r.union(CGRect(origin: m.points[0], size: (m.text as NSString).size(withAttributes: [.font: font])))
+    }
+    let pad = max(12, m.width * 4)
+    return r.insetBy(dx: -pad, dy: -pad)
+}
+
+/// Splits the marks for a change to the pixels: `baked` ones go into the picture first, `kept` ones stay editable.
+/// A mark is baked if `bake` says so for its extent, or if it lies under a baked one, so the picture looks the same.
+/// Spotlights dim the picture below all marks, so they are baked as soon as any other mark is.
+func splitMarks(_ marks: [Mark], bake: (CGRect) -> Bool) -> (baked: [Mark], kept: [Mark]) {
+    var hit = Set<Int>()
+    for i in marks.indices.reversed() where marks[i].tool != .spotlight {
+        let e = extent(marks[i])
+        if bake(e) || hit.contains(where: { extent(marks[$0]).intersects(e) }) { hit.insert(i) }
+    }
+    func isBaked(_ i: Int) -> Bool { hit.contains(i) || (!hit.isEmpty && marks[i].tool == .spotlight) }
+    return (marks.indices.filter(isBaked).map { marks[$0] }, marks.indices.filter { !isBaked($0) }.map { marks[$0] })
+}
+
 /// Index of the top-most mark under `p`, if any.
 func hit(_ marks: [Mark], at p: CGPoint, slop: CGFloat) -> Int? {
     marks.indices.reversed().first { bounds(marks[$0]).insetBy(dx: -slop, dy: -slop).contains(p) }
@@ -510,6 +535,7 @@ func recognizeCodes(_ img: CGImage) async -> [String] {
     let text = ([await recognizeText(img, windowScale: windowScale)] + (await codes))
         .filter { !$0.isEmpty }.joined(separator: "\n")
     guard !text.isEmpty else {
+        NSApp.activate() // after Store.captureText() another app is in front
         let a = NSAlert()
         a.messageText = "Kein Text gefunden"
         a.runModal()
@@ -601,6 +627,21 @@ func toolbarHeight(_ img: CGImage) -> Int {
 func loadImage(_ url: URL) -> CGImage? {
     guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
     return CGImageSourceCreateImageAtIndex(src, 0, nil)
+}
+
+/// The resolution stored in the file (144 for a Retina screenshot), nil if it has none.
+func imageDPI(_ url: URL) -> Double? {
+    guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
+          let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any] else { return nil }
+    return props[kCGImagePropertyDPIWidth] as? Double
+}
+
+/// Writes the picture in the format of the file extension. Without `dpi` a Retina picture shows at twice its size.
+func writeImage(_ img: CGImage, to url: URL, dpi: Double?) -> Bool {
+    let type = UTType(filenameExtension: url.pathExtension) ?? .png
+    guard let out = CGImageDestinationCreateWithURL(url as CFURL, type.identifier as CFString, 1, nil) else { return false }
+    CGImageDestinationAddImage(out, img, dpi.map { [kCGImagePropertyDPIWidth: $0, kCGImagePropertyDPIHeight: $0] as CFDictionary })
+    return CGImageDestinationFinalize(out)
 }
 
 /// Draws a round lens at `center` (top-left origin) showing the image under it `zoom` times larger.
@@ -970,7 +1011,7 @@ struct EditorView: View {
                 if tool == .text { finishText(); textAt = v.location; return }
                 if tool == .pipette { pickColor(at: v.location); return }
                 if tool == .counter {
-                    let n = marks.filter { $0.tool == .counter }.count + 1
+                    let n = (marks.filter { $0.tool == .counter }.compactMap { Int($0.text) }.max() ?? 0) + 1 // some may be baked in
                     commit(base, marks + [Mark(tool: .counter, points: [v.location], color: color, width: width, text: "\(n)")])
                     return
                 }
@@ -978,13 +1019,19 @@ struct EditorView: View {
                 let r = box(d.points[0], d.points[d.points.count - 1]).integral
                 switch tool {
                 case .blur, .pixelate, .redact: // baked into the pixels, so nothing is hidden only visually
-                    if r.width > 2, r.height > 2, let flat = render() { commit(obscured(flat, r, tool), []) }
+                    if r.width > 2, r.height > 2 { changePixels(baking: { $0.intersects(r) }) { obscured($0, r, tool) } }
                 case .magnify:
                     let a = d.points[0], b = d.points[d.points.count - 1]
                     let radius = hypot(b.x - a.x, b.y - a.y)
-                    if radius > 5, let flat = render() { commit(magnified(flat, center: a, radius: radius), []) }
+                    let lens = CGRect(x: a.x - radius, y: a.y - radius, width: 2 * radius, height: 2 * radius)
+                    if radius > 5 { changePixels(baking: { $0.intersects(lens) }) { magnified($0, center: a, radius: radius) } }
                 case .crop:
-                    if r.width > 2, r.height > 2, let flat = render(), let c = flat.cropping(to: r) { commit(c, []) }
+                    guard let base else { return }
+                    // a drag may end outside the picture; marks reaching over the edge are baked, so nothing cut off is kept
+                    let c = r.intersection(CGRect(x: 0, y: 0, width: base.width, height: base.height))
+                    if c.width > 2, c.height > 2 {
+                        changePixels(baking: { !c.contains($0) }, offset: c.origin) { $0.cropping(to: c) }
+                    }
                 case .spotlight: // a click without a drag would dim the whole image
                     if r.width > 2, r.height > 2 { commit(base, marks + [d]) }
                 default:
@@ -1046,6 +1093,17 @@ struct EditorView: View {
         marks = newMarks
     }
 
+    /// Changes the pixels as one undo step. Marks for which `baking` is true go into the pixels first, so what gets covered
+    /// or cut off is gone from the marks file too; the others stay editable, moved by `offset` (the crop's origin).
+    private func changePixels(baking: (CGRect) -> Bool, offset: CGPoint = .zero, _ change: (CGImage) -> CGImage?) {
+        guard let base else { return }
+        var (baked, kept) = splitMarks(marks, bake: baking)
+        guard let flat = flatten(base, baked), let changed = change(flat) else { return }
+        for i in kept.indices { kept[i].points = kept[i].points.map { CGPoint(x: $0.x - offset.x, y: $0.y - offset.y) } }
+        selected = nil // the indices have changed
+        commit(changed, kept)
+    }
+
     /// Records the state before a change as one undo step.
     private func push(_ b: CGImage, _ m: [Mark], _ name: String) {
         history.append((b, m, name))
@@ -1105,7 +1163,10 @@ struct EditorView: View {
 
     /// Flattens image + marks to one bitmap at the original pixel size.
     private func render() -> CGImage? {
-        guard let base else { return nil }
+        base.flatMap { flatten($0, marks) }
+    }
+
+    private func flatten(_ base: CGImage, _ marks: [Mark]) -> CGImage? {
         let r = ImageRenderer(content: Picture(base: base, marks: marks))
         r.scale = 1
         return r.cgImage
@@ -1123,14 +1184,7 @@ struct EditorView: View {
     }
 
     private func save(to dest: URL) {
-        let type = UTType(filenameExtension: dest.pathExtension) ?? .png
-        guard let img = render(),
-              let out = CGImageDestinationCreateWithURL(dest as CFURL, type.identifier as CFString, 1, nil) else {
-            NSAlert(error: CocoaError(.fileWriteUnknown)).runModal()
-            return
-        }
-        CGImageDestinationAddImage(out, img, nil)
-        guard CGImageDestinationFinalize(out) else { NSAlert(error: CocoaError(.fileWriteUnknown)).runModal(); return }
+        guard let img = render(), writeImage(img, to: dest, dpi: imageDPI(url)) else { NSAlert(error: CocoaError(.fileWriteUnknown)).runModal(); return }
         if let base { saveMarks(marks, base: base, for: dest) } // after the picture: an older marks file would not count
         savedVersion = version
     }

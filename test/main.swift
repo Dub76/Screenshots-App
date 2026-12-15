@@ -333,6 +333,9 @@ let oldShot = shot("alt", day(1, 11), 1), oldOther = shot("foto", day(1, 11), 1)
 let expired = expiredShots([oldShot, oldOther, fresh], days: 7, now: now) { $0.lastPathComponent != "foto.png" }
 assert(expired.map(\.url.lastPathComponent) == ["alt.png"], "\(expired)")
 assert(expiredShots([oldShot], days: 0, now: now) { _ in true }.isEmpty, "0 days = off")
+var oldFavorite = oldShot
+oldFavorite.favorite = true
+assert(expiredShots([oldFavorite], days: 7, now: now) { _ in true }.isEmpty, "cleanup took a favourite")
 
 // Lens: inside the circle a pixel at distance d from the centre shows what was at d / 2.
 let gw = 200, gh = 100
@@ -449,5 +452,28 @@ try! FileManager.default.setAttributes([.modificationDate: Date.now.addingTimeIn
 assert(loadMarks(for: saved) == nil, "picture changed after its marks: opens as it is")
 saveMarks([], base: img, for: saved)
 assert(!FileManager.default.fileExists(atPath: marksURL(saved).path), "no marks: no file")
+// Resolution survives saving, so a Retina picture keeps its size in points.
+let retina = markDir.appendingPathComponent("retina.png"), plain = markDir.appendingPathComponent("plain.png")
+assert(writeImage(img, to: retina, dpi: 144) && abs(imageDPI(retina)! - 144) < 0.1, "dpi lost")
+assert(abs(NSImage(contentsOf: retina)!.size.width - 100) < 0.1, "200 px at 144 dpi are 100 pt")
+assert(writeImage(img, to: plain, dpi: nil) && imageDPI(plain) == nil, "dpi made up")
 try? FileManager.default.removeItem(at: markDir)
+
+// Redacting bakes only the marks it touches (and those below them); covered text must not stay in the marks file.
+func mark(_ t: Tool, _ x: CGFloat, _ y: CGFloat, _ x2: CGFloat, _ y2: CGFloat, text: String = "") -> Mark {
+    Mark(tool: t, points: [CGPoint(x: x, y: y), CGPoint(x: x2, y: y2)], color: .red, width: 4, text: text)
+}
+let secretArea = CGRect(x: 100, y: 100, width: 100, height: 50)
+let far = mark(.arrow, 400, 400, 500, 450), secret = mark(.text, 120, 110, 120, 110, text: "Geheim")
+let below = mark(.rect, 160, 120, 300, 300), belowThat = mark(.line, 290, 290, 350, 330)
+let spot = mark(.spotlight, 600, 600, 700, 700)
+var split = splitMarks([far, belowThat, below, secret, spot]) { $0.intersects(secretArea) }
+assert(split.kept.map(\.tool) == [.arrow], "kept \(split.kept.map(\.tool))")
+assert(split.baked.map(\.tool) == [.line, .rect, .text, .spotlight], "baked \(split.baked.map(\.tool))")
+split = splitMarks([far, spot]) { $0.intersects(secretArea) }
+assert(split.baked.isEmpty && split.kept.count == 2, "nothing touched: all stay editable")
+// wide letters reach further than the estimate in bounds(); an arrow head and the highlighter are wider than the line
+let wide = mark(.text, 0, 110, 0, 110, text: "WWWWWWWW")
+assert(extent(wide).maxX >= ("WWWWWWWW" as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 24, weight: .semibold)]).width, "text extent too small")
+assert(extent(mark(.highlight, 0, 50, 100, 50)).maxY >= 60, "highlighter extent too small")
 print("OK")
