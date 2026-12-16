@@ -51,18 +51,32 @@ struct SettingsView: View {
     @AppStorage("editAfterCapture") private var editAfterCapture = false
     @AppStorage("copyFrame") private var copyFrame = "" // Backdrop raw value, empty = no frame
     @State private var monitor: Any?
+    @State private var recording: GlobalShortcut? // the hotkey being recorded
     @State private var message = ""
     @State private var pendingDays: Int? // asks before the first cleanup trashes anything
 
     var body: some View {
         Form {
             Section("Tastenkürzel") {
-            LabeledContent("Bereichs-Screenshot") {
-                Button(monitor == nil ? store.hotkeyLabel : "Tasten drücken … (Esc bricht ab)") {
-                    if monitor == nil { record() } else { stop() }
+            ForEach(GlobalShortcut.allCases) { s in
+                LabeledContent(s.title) {
+                    HStack {
+                        Button(recording == s ? "Tasten drücken … (Esc bricht ab)" : store.hotkeyLabels[s] ?? "Festlegen …") {
+                            let cancel = recording == s
+                            stop()
+                            if !cancel { record(s) }
+                        }
+                        .help("Klicken und neues Tastenkürzel drücken")
+                        if s != .area, recording != s, store.hotkeyLabels[s] != nil {
+                            Button { store.removeHotkey(s); message = "" } label: { Image(systemName: "xmark.circle.fill") }
+                                .buttonStyle(.borderless)
+                                .help("Tastenkürzel entfernen")
+                                .accessibilityLabel("Tastenkürzel für „\(s.title)“ entfernen")
+                        }
+                    }
                 }
-                .help("Klicken und neues Tastenkürzel drücken")
             }
+            Text("Gelten in jeder App, auch wenn Screenshots im Hintergrund läuft.").font(.caption).foregroundStyle(.secondary)
             if !message.isEmpty { Text(message).font(.caption).foregroundStyle(.red) }
             }
             Section("Nach der Aufnahme") {
@@ -125,9 +139,10 @@ struct SettingsView: View {
         if panel.runModal() == .OK, let url = panel.url { store.setFolder(url) }
     }
 
-    private func record() {
+    private func record(_ s: GlobalShortcut) {
         message = ""
-        HotKey.unregister() // else pressing the current combo would trigger a capture
+        recording = s
+        store.pauseHotkeys()
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in
             defer { stop() }
             if e.keyCode == UInt16(kVK_Escape) { return nil }
@@ -143,7 +158,7 @@ struct SettingsView: View {
             if f.contains(.command) { mods |= cmdKey; label += "⌘" }
             let key = keyNames[Int(e.keyCode)] ?? (e.characters(byApplyingModifiers: []) ?? "?").uppercased()
             label += key
-            if !store.setHotkey(code: Int(e.keyCode), mods: mods, label: label) { message = "\(label) ist schon belegt." }
+            message = store.setHotkey(s, code: Int(e.keyCode), mods: mods, label: label) ?? ""
             return nil
         }
     }
@@ -152,7 +167,8 @@ struct SettingsView: View {
         guard let m = monitor else { return }
         NSEvent.removeMonitor(m)
         monitor = nil
-        store.applyHotkey()
+        recording = nil
+        store.applyHotkeys()
     }
 }
 
