@@ -27,7 +27,7 @@ Native macOS-App (SwiftUI/AppKit) zum Aufnehmen, Verwalten und Bearbeiten von Sc
 
 ## Architektur
 
-- `main.swift`: App-Einstieg (`ScreenshotsApp`, `AppDelegate`), Menüleiste (`MenuContent`), Menübefehle (`AppCommands`), globales Tastenkürzel über Carbon `RegisterEventHotKey` (`HotKey`, braucht keine Bedienungshilfen).
+- `main.swift`: App-Einstieg (`ScreenshotsApp`, `AppDelegate`), Menüleiste (`MenuContent`), Menübefehle (`AppCommands`), globale Tastenkürzel (`GlobalShortcut`) über Carbon `RegisterEventHotKey` (`HotKey`, braucht keine Bedienungshilfen).
 - `store.swift`: `Store` (zentraler `ObservableObject`: Speicherordner, Einstellungen in `UserDefaults`, Ordner-Überwachung per `DispatchSource`, Aufräumen, Aufnahme, Dateiaktionen) und die Systemordner-Helfer.
 - `gallery.swift`: Galerie (`ContentView`, `Cell`, `Thumb`) und das Editorfenster (`EditorWindow`).
 - `preview.swift`: schwebende Vorschau nach einer Aufnahme (`PreviewPanel`, `CapturePreview`).

@@ -51,7 +51,12 @@ func isScreenCapture(_ url: URL) -> Bool {
     @Published var shots: [Shot] = []
     /// Where captures are saved and what the gallery shows. Unset = the system screenshot folder.
     @Published private(set) var folder = UserDefaults.standard.url(forKey: "folder") ?? systemFolder
-    @Published var hotkeyLabel = UserDefaults.standard.string(forKey: "hotkeyLabel") ?? "⌥⇧4"
+    /// The global hotkeys that are set, as shown in menus and Settings. Only the area has one from the start.
+    @Published private(set) var hotkeyLabels: [GlobalShortcut: String] = {
+        var labels = [GlobalShortcut.area: "⌥⇧4"]
+        for s in GlobalShortcut.allCases { if let l = UserDefaults.standard.string(forKey: s.key + "Label") { labels[s] = l } }
+        return labels
+    }()
     /// Screenshots older than this many days go to the Trash (0 = off).
     @Published var cleanupDays = UserDefaults.standard.integer(forKey: "cleanupDays") {
         didSet { UserDefaults.standard.set(cleanupDays, forKey: "cleanupDays"); cleanup() }
@@ -86,7 +91,7 @@ func isScreenCapture(_ url: URL) -> Bool {
 
     init() {
         reload()
-        applyHotkey()
+        applyHotkeys()
         watch()
         cleanup()
         cleanupTimer = Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in
@@ -128,25 +133,53 @@ func isScreenCapture(_ url: URL) -> Bool {
         watcher = src
     }
 
-    /// Registers the saved region-screenshot hotkey (default ⌥⇧4).
-    @discardableResult func applyHotkey() -> Bool {
+    /// Key code and modifiers saved for a hotkey, nil if none is set (the area's default is ⌥⇧4).
+    private func savedHotkey(_ s: GlobalShortcut) -> (code: Int, mods: Int)? {
         let d = UserDefaults.standard
-        let code = d.object(forKey: "hotkeyCode") as? Int ?? kVK_ANSI_4
-        let mods = d.object(forKey: "hotkeyMods") as? Int ?? (optionKey | shiftKey)
-        return HotKey.register(keyCode: code, modifiers: mods) { [weak self] in
-            MainActor.assumeIsolated { self?.capture(["-i"]) }
+        if let code = d.object(forKey: s.key + "Code") as? Int, let mods = d.object(forKey: s.key + "Mods") as? Int { return (code, mods) }
+        return s == .area ? (kVK_ANSI_4, optionKey | shiftKey) : nil
+    }
+
+    private func register(_ s: GlobalShortcut, code: Int, mods: Int) -> Bool {
+        HotKey.register(id: s.rawValue, keyCode: code, modifiers: mods) { [weak self] in
+            MainActor.assumeIsolated {
+                switch s {
+                case .area: self?.capture(["-i"])
+                case .window: self?.capture(["-i", "-w"])
+                case .text: self?.captureText()
+                }
+            }
         }
     }
 
-    /// Saves and activates a new hotkey; keeps the old one if the new one is taken.
-    func setHotkey(code: Int, mods: Int, label: String) -> Bool {
+    /// Registers all saved hotkeys.
+    func applyHotkeys() {
+        for s in GlobalShortcut.allCases { if let h = savedHotkey(s) { _ = register(s, code: h.code, mods: h.mods) } }
+    }
+
+    /// Off while Settings records a new one, else pressing a current combination would trigger its action.
+    func pauseHotkeys() { for s in GlobalShortcut.allCases { HotKey.unregister(id: s.rawValue) } }
+
+    /// Saves and activates a new hotkey. Keeps the old one and returns what is wrong if the combination is taken.
+    func setHotkey(_ s: GlobalShortcut, code: Int, mods: Int, label: String) -> String? {
+        // checked here, not by macOS: the other hotkeys are paused while a new one is recorded
+        if let other = GlobalShortcut.allCases.first(where: { o in o != s && savedHotkey(o).map { $0.code == code && $0.mods == mods } == true }) {
+            return "\(label) ist schon für „\(other.title)“ vergeben."
+        }
+        guard register(s, code: code, mods: mods) else {
+            if let old = savedHotkey(s) { _ = register(s, code: old.code, mods: old.mods) }
+            return "\(label) ist schon belegt."
+        }
         let d = UserDefaults.standard
-        let old = (d.object(forKey: "hotkeyCode"), d.object(forKey: "hotkeyMods"), d.object(forKey: "hotkeyLabel"))
-        d.set(code, forKey: "hotkeyCode"); d.set(mods, forKey: "hotkeyMods"); d.set(label, forKey: "hotkeyLabel")
-        if applyHotkey() { hotkeyLabel = label; return true }
-        d.set(old.0, forKey: "hotkeyCode"); d.set(old.1, forKey: "hotkeyMods"); d.set(old.2, forKey: "hotkeyLabel")
-        applyHotkey()
-        return false
+        d.set(code, forKey: s.key + "Code"); d.set(mods, forKey: s.key + "Mods"); d.set(label, forKey: s.key + "Label")
+        hotkeyLabels[s] = label
+        return nil
+    }
+
+    func removeHotkey(_ s: GlobalShortcut) {
+        HotKey.unregister(id: s.rawValue)
+        for part in ["Code", "Mods", "Label"] { UserDefaults.standard.removeObject(forKey: s.key + part) }
+        hotkeyLabels[s] = nil
     }
 
     func reload() {

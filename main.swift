@@ -4,31 +4,61 @@ import QuickLookThumbnailing
 import Carbon.HIToolbox
 import ServiceManagement
 
-// Global hotkey via Carbon: works system-wide without Accessibility permission.
-enum HotKey {
-    static var action: (() -> Void)?
-    private static var ref: EventHotKeyRef?
+/// Actions with a global hotkey, set in Settings. The raw value is the Carbon hotkey id.
+enum GlobalShortcut: UInt32, CaseIterable, Identifiable {
+    case area = 1, window, text
+    var id: Self { self }
+    var title: String {
+        switch self {
+        case .area: "Bereichs-Screenshot"
+        case .window: "Fenster-Screenshot"
+        case .text: "Text aus Bereich kopieren"
+        }
+    }
+    /// Start of its UserDefaults keys (+ "Code", "Mods", "Label").
+    var key: String {
+        switch self {
+        case .area: "hotkey"
+        case .window: "hotkeyWindow"
+        case .text: "hotkeyText"
+        }
+    }
+}
 
+// Global hotkeys via Carbon: work system-wide without Accessibility permission.
+enum HotKey {
+    private static var actions: [UInt32: () -> Void] = [:]
+    private static var refs: [UInt32: EventHotKeyRef] = [:]
     private static var installed = false
 
-    /// Replaces the current hotkey. Returns false if the combination is taken by another app.
-    static func register(keyCode: Int, modifiers: Int, action: @escaping () -> Void) -> Bool {
-        self.action = action
+    /// Replaces the hotkey with this id. Returns false if the combination is taken by another app.
+    static func register(id: UInt32, keyCode: Int, modifiers: Int, action: @escaping () -> Void) -> Bool {
         if !installed {
             var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-            InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in HotKey.action?(); return noErr }, 1, &spec, nil, nil)
+            InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
+                var pressed = EventHotKeyID()
+                let status = GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil,
+                                               MemoryLayout<EventHotKeyID>.size, nil, &pressed)
+                guard status == noErr, let action = HotKey.actions[pressed.id] else { return OSStatus(eventNotHandledErr) }
+                action()
+                return noErr
+            }, 1, &spec, nil, nil)
             installed = true
         }
-        unregister()
-        let id = EventHotKeyID(signature: OSType(0x5348_4F54), id: 1) // 'SHOT'
-        let status = RegisterEventHotKey(UInt32(keyCode), UInt32(modifiers), id, GetApplicationEventTarget(), 0, &ref)
+        unregister(id: id)
+        var ref: EventHotKeyRef?
+        let status = RegisterEventHotKey(UInt32(keyCode), UInt32(modifiers), EventHotKeyID(signature: OSType(0x5348_4F54), id: id), // 'SHOT'
+                                         GetApplicationEventTarget(), 0, &ref)
         if status != noErr { NSLog("Hotkey registration failed: \(status)") }
-        return status == noErr
+        guard status == noErr, let ref else { return false }
+        refs[id] = ref
+        actions[id] = action
+        return true
     }
 
-    static func unregister() {
-        if let ref { UnregisterEventHotKey(ref) }
-        ref = nil
+    static func unregister(id: UInt32) {
+        if let ref = refs.removeValue(forKey: id) { UnregisterEventHotKey(ref) }
+        actions[id] = nil
     }
 }
 
@@ -41,11 +71,11 @@ struct MenuContent: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        Button("Bereich aufnehmen … (\(store.hotkeyLabel))") { store.capture(["-i"]) }
-        Button("Fenster aufnehmen …") { store.capture(["-i", "-w"]) }
+        Button(title("Bereich aufnehmen …", .area)) { store.capture(["-i"]) }
+        Button(title("Fenster aufnehmen …", .window)) { store.capture(["-i", "-w"]) }
         Button("Bildschirm aufnehmen") { store.capture([]) }
         Button("Letzten Bereich erneut aufnehmen") { store.captureLastArea() }.disabled(store.lastArea == nil)
-        Button("Text aus Bereich kopieren …") { store.captureText() }
+        Button(title("Text aus Bereich kopieren …", .text)) { store.captureText() }
         Button("Scroll-Screenshot (automatisch) …") { ScrollCapture.start(store: store, auto: true) }
         Button("Scroll-Screenshot (selbst scrollen) …") { ScrollCapture.start(store: store, auto: false) }
         if recorder.since != nil {
@@ -79,6 +109,9 @@ struct MenuContent: View {
         Divider()
         Button("Beenden") { NSApp.terminate(nil) }.keyboardShortcut("q")
     }
+
+    /// The menu title with its global hotkey, if one is set.
+    private func title(_ text: String, _ s: GlobalShortcut) -> String { store.hotkeyLabels[s].map { "\(text) (\($0))" } ?? text }
 }
 
 /// The update entries, in the menu bar extra and in the app menu under "Über Screenshots".
