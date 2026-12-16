@@ -295,7 +295,7 @@ struct ContentView: View {
             return .handled
         }
         // Edit menu > Kopieren / Alles auswählen; the key monitor below handles the keys themselves
-        .onCopyCommand { selectedShots.compactMap { NSItemProvider(contentsOf: $0.url) } }
+        .onCommand(#selector(NSText.copy(_:))) { store.copy(selectedShots) } // not onCopyCommand: same result as ⌘C, frame included
         .onCommand(#selector(NSResponder.selectAll(_:))) { selection = Set(filtered.map(\.url)) }
         .onKeyPress(.return) {
             guard let c = cursor, selection.contains(c) else { return .ignored }
