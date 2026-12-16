@@ -311,6 +311,8 @@ struct ContentView: View {
                 if kind != nil || favoritesOnly {
                     ContentUnavailableView("Keine Treffer für den Filter", systemImage: "line.3.horizontal.decrease.circle",
                                            description: Text("Filter in der Symbolleiste auf „Alle“ stellen."))
+                } else if !search.isEmpty {
+                    ContentUnavailableView.search(text: search)
                 } else {
                     ContentUnavailableView("Keine Screenshots", systemImage: "camera.viewfinder",
                                            description: Text("Ordner: \(store.folder.path)"))
