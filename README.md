@@ -4,7 +4,7 @@
 
 # Screenshots
 
-**Aufnehmen, sammeln, beschriften, durchsuchen: Screenshots auf dem Mac, an einem Ort.**
+**Screenshots auf dem Mac aufnehmen, sammeln, beschriften und durchsuchen.**
 
 [![Release](https://img.shields.io/github/v/release/Dub76/Screenshots-App?label=Version)](https://github.com/Dub76/Screenshots-App/releases/latest)
 [![CI](https://github.com/Dub76/Screenshots-App/actions/workflows/ci.yml/badge.svg)](https://github.com/Dub76/Screenshots-App/actions/workflows/ci.yml)
@@ -22,7 +22,7 @@ Eine native macOS-App mit SwiftUI und AppKit, ohne Xcode-Projekt und ohne Abhän
 
 ## Funktionen
 
-### 📸 Aufnehmen
+### Aufnehmen
 - Bereich, Fenster, ganzer Bildschirm, mit Selbstauslöser (3, 5 oder 10 s)
 - **Letzten Bereich erneut aufnehmen** (⇧⌘1): derselbe Ausschnitt wie bei der letzten Bereichsaufnahme, auch nach ⌘⇧4
 - **Scroll-Screenshot:** lange Seiten als ein Bild, automatisch oder selbst scrollend
@@ -32,7 +32,7 @@ Eine native macOS-App mit SwiftUI und AppKit, ohne Xcode-Projekt und ohne Abhän
 - Automatisch in die Zwischenablage (abschaltbar), auf Wunsch gleich mit Rahmen (Einstellung „Rahmen beim Kopieren“: Verlauf, Abstand, runde Ecken, Schatten; gilt auch für Kopieren in Galerie und Vorschau)
 - **Anheften:** Screenshot als schwebendes Fenster immer im Vordergrund, auf allen Spaces (aus Vorschau, Galerie, Editor oder ⇧⌘P für die letzte Aufnahme). Verschieben durch Ziehen, Größe an den Rändern; Rechtsklick für Deckkraft, Originalgröße, Durchklicken und Kopieren; Esc oder Doppelklick löst es. Durchklicken beenden und alle lösen geht über das Menüleisten-Symbol.
 
-### 🗂️ Galerie
+### Galerie
 - Gruppen nach Tag, sortiert nach Datum, Name oder Größe
 - **Filter** nach Art (Bereich, Fenster, Bildschirm, Scroll-Screenshot, Video, bearbeitet) und nach **Favoriten** (Rechtsklick „Als Favorit markieren“ setzt das Finder-Tag „Favorit“)
 - Mehrfachauswahl, Drag & Drop, ganz per Tastatur und VoiceOver bedienbar
@@ -41,22 +41,22 @@ Eine native macOS-App mit SwiftUI und AppKit, ohne Xcode-Projekt und ohne Abhän
 - Videos mit Dauer im Vorschaubild; Doppelklick spielt sie ab
 - **Aufräumen:** Screenshots und Bildschirmvideos nach 7 bis 90 Tagen automatisch in den Papierkorb, Favoriten bleiben
 
-### ✏️ Editor
+### Editor
 - Eigenes Fenster, die Galerie bleibt daneben sichtbar
 - Pfeil, Linie, Rechteck, Ellipse, Stift, Textmarker, Text, Nummer, Lupe, Blur, Verpixeln, Schwärzen, Spotlight, Zuschneiden
 - Spotlight dunkelt alles außerhalb des Rahmens ab; die Pipette kopiert die Farbe unter dem Zeiger als Hex-Wert und übernimmt sie als Zeichenfarbe
 - Markierungen bleiben bearbeitbar, auch nach dem Sichern: Die App legt sie in einer versteckten Begleitdatei neben das Bild (`.Name.png.marks.json`). Beim nächsten Öffnen im Editor lassen sie sich wieder verschieben, ändern oder löschen. Wird das Bild später in einer anderen App geändert, öffnet es ohne die alten Markierungen. Blur, Verpixeln, Schwärzen, Lupe und Zuschneiden übernehmen nur die Markierungen fest ins Bild, die sie berühren, abschneiden oder die unter solchen liegen (ein Spotlight dann mit); Drehen, Spiegeln, Verkleinern und Rahmen übernehmen alle. Text wird direkt im Bild getippt
-- Menü **Bild:** drehen, spiegeln, verkleinern (75, 50, 25 %) und **Rahmen** mit Farbverlauf, runden Ecken und Schatten, fertig zum Teilen
+- Menü **Bild:** drehen, spiegeln, verkleinern (75, 50, 25 %) und **Rahmen** mit Farbverlauf, runden Ecken und Schatten
 - Blur, Verpixeln und Schwärzen gehen in die Pixel: Verdecktes ist danach wirklich weg
 - Rückgängig und Wiederholen, Rückfrage vor dem Verwerfen ungesicherter Änderungen
 
-### 🔍 Texterkennung (OCR)
+### Texterkennung (OCR)
 - Mit Apple Vision, komplett auf dem Gerät
 - **Text aus Bereich kopieren** (Menüleiste, Menü „Aufnahme“ oder eigenes globales Tastenkürzel): Bereich aufziehen, der Text liegt in der Zwischenablage, ohne dass ein Bild gespeichert wird
 - Liest Spalten, Tabellen (als Tab-getrennte Zeilen), Seitenleisten und lange Scroll-Screenshots in der richtigen Reihenfolge
 - Lässt die Symbolleiste von Fenster-Screenshots weg und liest QR-Codes und Barcodes mit
 
-### ⚙️ Außerdem
+### Start, Speicherort und Updates
 - Start bei der Anmeldung, wählbarer Speicherordner
 - **Updates:** einmal täglich, mit Änderungsliste vor dem Installieren (DMG über Sparkle, selbst gebaut aus dem Klon)
 
